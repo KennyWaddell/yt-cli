@@ -388,8 +388,8 @@ def parse_spotify_embed_html(html):
         for tr in track_list:
             if not isinstance(tr, dict):
                 continue
-            title = (tr.get("title") or "").strip()
-            artist = (tr.get("subtitle") or "").strip()
+            title = (tr.get("title") or "").replace("\xa0", " ").strip()
+            artist = (tr.get("subtitle") or "").replace("\xa0", " ").strip()
             if not title:
                 continue
             q = f"{artist} - {title}" if artist else title
@@ -400,8 +400,11 @@ def parse_spotify_embed_html(html):
                 "id": f"ytsearch1:{q}",
             })
     elif ent.get("name"):
-        title = str(ent.get("name") or "").strip()
-        artists = [a.get("name", "").strip() for a in (ent.get("artists") or []) if isinstance(a, dict) and a.get("name")]
+        title = str(ent.get("name") or "").replace("\xa0", " ").strip()
+        artists = [
+            a.get("name", "").replace("\xa0", " ").strip()
+            for a in (ent.get("artists") or []) if isinstance(a, dict) and a.get("name")
+        ]
         artist = ", ".join(artists)
         q = f"{artist} - {title}" if artist else title
         items.append({
@@ -1065,6 +1068,10 @@ class YtCliGUI:
         self.tree.bind("<KP_Enter>", lambda e: self.play_selected(audio_only=False))
         self.tree.bind("<Button-3>", self.on_tree_right_click)
         self.tree.bind("<Delete>", self.on_tree_delete_key)
+        self.tree.bind("<Tab>", lambda e: self.on_tree_toggle_select(advance=True))
+        self.tree.bind("<space>", lambda e: self.on_tree_toggle_select(advance=False))
+        self.tree.bind("<Control-a>", self.on_tree_select_all)
+        self.tree.bind("<Control-A>", self.on_tree_select_all)
 
         # --- BARRA DE ACCIONES (Corregida con self.action_bar para tema limpio) ---
         self.action_bar = tk.Frame(self.main_container, bd=0, highlightthickness=0)
@@ -1641,7 +1648,8 @@ class YtCliGUI:
                 settings = load_settings()
                 settings["last_iptv"] = clean_src
                 save_settings(settings)
-                self.msg_queue.put(("search_done", items))
+                rows = [(it["title"], it["channel"], it["duration"], it["id"]) for it in items]
+                self.msg_queue.put(("search_done", rows))
             else:
                 self.msg_queue.put(("search_error", s["iptv_empty"]))
         except Exception as e:
@@ -1663,7 +1671,8 @@ class YtCliGUI:
             if items:
                 sp_name = parse_spotify_embed_name(html) or sid
                 record_history_item(f"Spotify: {sp_name}", "Spotify", str(len(items)), url)
-                self.msg_queue.put(("search_done", items))
+                rows = [(it["title"], it["channel"], it["duration"], it["id"]) for it in items]
+                self.msg_queue.put(("search_done", rows))
             else:
                 self.msg_queue.put(("search_error", s["spotify_empty"]))
         except Exception as e:
@@ -2116,6 +2125,32 @@ class YtCliGUI:
             self.remove_selected_from_history()
         elif self.is_viewing_downloads:
             self.remove_selected_downloads(delete_disk=False)
+
+    def on_tree_toggle_select(self, advance=True):
+        """Alterna selección en la fila enfocada con Tab/Espacio (estilo fzf)."""
+        children = self.tree.get_children()
+        if not children:
+            return "break"
+        sel = self.tree.selection()
+        item = self.tree.focus() or (sel[0] if sel else children[0])
+        if item not in children:
+            item = children[0]
+        if item in sel:
+            self.tree.selection_remove(item)
+        else:
+            self.tree.selection_add(item)
+        if advance:
+            idx = children.index(item)
+            nxt = children[idx + 1] if idx + 1 < len(children) else item
+            self.tree.focus(nxt)
+            self.tree.see(nxt)
+        return "break"
+
+    def on_tree_select_all(self, event=None):
+        children = self.tree.get_children()
+        if children:
+            self.tree.selection_set(children)
+        return "break"
 
     def _register_child_dialog(self, dialog):
         """Muestra el diálogo encima sin grab_set() para no bloquear la ventana al dividir pantalla."""
@@ -3901,8 +3936,12 @@ class YtCliGUI:
                     self.btn_history.config(text=s["history"])
                     self.btn_downloads.config(text=s["downloads"])
                     for idx, item in enumerate(data):
+                        row_vals = (
+                            (item.get("title", ""), item.get("channel", ""), item.get("duration", ""), item.get("id", ""))
+                            if isinstance(item, dict) else item
+                        )
                         tag = "evenrow" if idx % 2 == 0 else "oddrow"
-                        self.tree.insert("", tk.END, values=item, tags=(tag,))
+                        self.tree.insert("", tk.END, values=row_vals, tags=(tag,))
                     self.status_var.set(f"{s['ready']} ({len(data)})")
                 elif msg == "search_error":
                     self._is_searching = False

@@ -539,6 +539,43 @@ class TestYtCliSuite(unittest.TestCase):
         self.assertIsNone(stub.search_process)
         self.assertFalse(stub._is_searching)
 
+    def test_iptv_and_spotify_workers_emit_4tuple_rows_and_tab_select(self):
+        """_iptv_worker y _spotify_worker emiten tuplas de 4 columnas y Tab/Espacio seleccionan filas."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            m3u_file = os.path.join(tmpdir, "test.m3u")
+            with open(m3u_file, "w", encoding="utf-8") as f:
+                f.write("#EXTM3U\n#EXTINF:-1 group-title=\"TV\",Canal Uno\nhttp://example.com/live.m3u8\n")
+            stub = self._make_worker_stub(tmpdir)
+            with mock.patch.object(yt_cli_gui, "load_settings", return_value={}), \
+                    mock.patch.object(yt_cli_gui, "save_settings"):
+                stub._iptv_worker(m3u_file)
+            kind, rows = stub.msg_queue.get_nowait()
+            self.assertEqual(kind, "search_done")
+            self.assertEqual(rows, [("Canal Uno", "TV", "LIVE", "http://example.com/live.m3u8")])
+
+        sp_html = (
+            '<html><script id="__NEXT_DATA__" type="application/json">'
+            '{"props":{"pageProps":{"state":{"data":{"entity":{"name":"Mix","trackList":['
+            '{"title":"Tema 1","subtitle":"Artista\\u00a0Uno","duration":180000}'
+            ']}}}}}}</script></html>'
+        )
+        fake_resp = mock.MagicMock()
+        fake_resp.__enter__.return_value = fake_resp
+        fake_resp.read.return_value = sp_html.encode("utf-8")
+        stub_sp = self._make_worker_stub(tempfile.gettempdir())
+        with mock.patch.object(yt_cli_gui, "_urlopen_tls", return_value=fake_resp), \
+                mock.patch.object(yt_cli_gui, "record_history_item"):
+            stub_sp._spotify_worker("https://open.spotify.com/playlist/37i9dQZF1DX8kTuG4gvrVK")
+        kind_sp, rows_sp = stub_sp.msg_queue.get_nowait()
+        self.assertEqual(kind_sp, "search_done")
+        self.assertEqual(rows_sp, [("Tema 1", "Artista Uno", "3:00", "ytsearch1:Artista Uno - Tema 1")])
+
+        with open(os.path.join(WINDOWS_DIR, "yt_cli_gui.py"), "r", encoding="utf-8") as f:
+            gui_src = f.read()
+        self.assertIn('self.tree.bind("<Tab>"', gui_src)
+        self.assertIn('self.tree.bind("<space>"', gui_src)
+        self.assertIn("def on_tree_toggle_select", gui_src)
+
 
 if __name__ == "__main__":
     unittest.main()
