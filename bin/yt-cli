@@ -897,7 +897,11 @@ play_videos() {
         MPV_ARGS+=("--af=dynaudnorm")
     fi
     if [ "$PIP_MODE" = "true" ]; then
-        MPV_ARGS+=("--ontop" "--autofit=480x270")
+        if [ "$quality" = "audio" ]; then
+            MPV_ARGS+=("--ontop" "--geometry=480x270")
+        else
+            MPV_ARGS+=("--ontop" "--autofit=480x270")
+        fi
     fi
     if [ -n "$LYRICS_LUA" ] && [ -f "$LYRICS_LUA" ]; then
         if [ "$LYRICS_MODE" = "always" ] || { [ "$LYRICS_MODE" = "auto" ] && [ "$quality" = "audio" ]; }; then
@@ -931,6 +935,7 @@ play_videos() {
                     while IFS=$'\t' read -r item_title item_url; do
                         if [ -n "$item_url" ]; then
                             item_title="${item_title//$'\r'/}"
+                            item_title="${item_title//$'\n'/ }"
                             printf '#EXTINF:-1,%s\n%s\n' "${item_title:-$item_url}" "ytdl://${item_url}" >> "$tmp_m3u"
                         fi
                     done <<< "$expanded"
@@ -974,6 +979,7 @@ EOF
         for item_u in "${formatted_urls[@]}"; do
             local item_t="${PLAY_ITEM_TITLES[$i]:-$item_u}"
             item_t="${item_t//$'\r'/}"
+            item_t="${item_t//$'\n'/ }"
             printf '#EXTINF:-1,%s\n%s\n' "$item_t" "$item_u" >> "$multi_m3u"
             i=$((i + 1))
         done
@@ -2066,14 +2072,15 @@ EOF
             down_chapters)   download_chapters "${selected_urls[@]}" ;;
             down_section)    download_section "" "" "" "${selected_urls[@]}" ;;
             down_transcript) download_transcript "${selected_urls[@]}" ;;
-            back)            continue ;;
-            cancel)          break ;;
+            back)            PLAY_ITEM_TITLES=(); continue ;;
+            cancel)          PLAY_ITEM_TITLES=(); break ;;
         esac
     done
 }
 
 # Guardar enlace directo/playlist en historial y mostrar menú de acciones
 handle_direct_url() {
+    PLAY_ITEM_TITLES=()
     local target_url="$1"
     if is_spotify_url "$target_url"; then
         open_spotify_url "$target_url"
@@ -2149,7 +2156,7 @@ show_interactive_help() {
     echo -e "    ${C_GREEN}:limit [1-200]${C_RESET}                ${MSG_HELP_CMD_LIMIT:-Ajustar cantidad de resultados (ej: :limit 50, :limit 100)}"
     echo -e "    ${C_GREEN}:dur [>5m|>1h|off]${C_RESET}            ${MSG_HELP_CMD_DUR:-Filtrar por duración mínima o máxima (ej: :dur >15m)}"
     echo -e "    ${C_GREEN}:norm${C_RESET}                         ${MSG_HELP_CMD_NORM:-Activar/desactivar normalizador de volumen (--af=dynaudnorm)}"
-    echo -e "    ${C_GREEN}:pip${C_RESET}                          ${MSG_HELP_CMD_PIP:-Activar/desactivar mini-reproductor flotante (--ontop --no-border)}"
+    echo -e "    ${C_GREEN}:pip${C_RESET}                          ${MSG_HELP_CMD_PIP:-Activar/desactivar mini-reproductor flotante (--ontop 480x270)}"
     echo -e "    ${C_GREEN}:rec${C_RESET}                          ${MSG_HELP_CMD_REC:-Grabar stream/directo en disco mientras lo ves (--stream-record)}"
     echo -e "    ${C_GREEN}:lyrics [auto|on|off]${C_RESET}         ${MSG_HELP_CMD_LYRICS:-Letras sincronizadas LRCLIB (auto = Solo Audio)}"
     echo -e "    ${C_GREEN}:iptv [url|ruta.m3u]${C_RESET}          ${MSG_HELP_CMD_IPTV:-Abrir lista IPTV .m3u/.m3u8 propia (BYOP)}"
@@ -2226,7 +2233,7 @@ main() {
                 echo "      --min-duration [dur]      Duración mínima (ej: 5m, 15m, 1h)"
                 echo "      --max-duration [dur]      Duración máxima (ej: 10m, 1h)"
                 echo "      --normalize               Normalizar volumen en MPV (--af=dynaudnorm)"
-                echo "      --pip                     Mini-reproductor flotante sin bordes (--ontop --no-border)"
+                echo "      --pip                     Mini-reproductor flotante sin bordes (--ontop 480x270)"
                 echo "      --record                  Grabar stream mientras se reproduce (--stream-record)"
                 echo "      --lyrics                  Activar letras sincronizadas LRCLIB en video y audio"
                 echo "      --no-lyrics               Desactivar letras sincronizadas LRCLIB"
@@ -2598,10 +2605,10 @@ main() {
         if [[ "$query" == ":pip" ]]; then
             if [ "$PIP_MODE" = "true" ]; then
                 PIP_MODE="false"
-                echo -e "${C_YELLOW}${MSG_PIP_OFF:-Mini-reproductor sin bordes (--ontop --no-border): DESACTIVADO}${C_RESET}"
+                echo -e "${C_YELLOW}${MSG_PIP_OFF:-Mini-reproductor sin bordes (--ontop 480x270): DESACTIVADO}${C_RESET}"
             else
                 PIP_MODE="true"
-                echo -e "${C_GREEN}✔ ${MSG_PIP_ON:-Mini-reproductor sin bordes (--ontop --no-border): ACTIVADO}${C_RESET}"
+                echo -e "${C_GREEN}✔ ${MSG_PIP_ON:-Mini-reproductor sin bordes (--ontop 480x270): ACTIVADO}${C_RESET}"
             fi
             sleep 1.0
             continue

@@ -434,6 +434,7 @@ class TestYtCliSuite(unittest.TestCase):
         self.assertEqual(items[0]["id"], "https://example.com/live/24h.m3u8")
         self.assertEqual(items[1]["channel"], "IPTV")
         self.assertTrue(yt_cli_gui.is_m3u_source("https://example.com/tv.m3u8?token=1"))
+        self.assertTrue(yt_cli_gui.is_m3u_source("http://iptv.example.com/get.php?user=u&type=m3u_plus"))
         self.assertFalse(yt_cli_gui.is_m3u_source("https://www.youtube.com/watch?v=dQw4w9WgXcQ"))
 
     def test_spotify_url_and_embed_parser(self):
@@ -469,6 +470,41 @@ class TestYtCliSuite(unittest.TestCase):
         stub.root = mock.MagicMock()
         stub._on_window_unmap(None)
         stub.root.withdraw.assert_not_called()
+
+    def test_ci_workflow_packages_lyrics_lua(self):
+        """El workflow de GitHub Actions incluye lyrics_lrclib.lua en PyInstaller."""
+        wf_path = os.path.join(REPO_ROOT, ".github", "workflows", "build-windows.yml")
+        with open(wf_path, "r", encoding="utf-8") as f:
+            wf_src = f.read()
+        self.assertTrue(
+            "lyrics_lrclib.lua;mpv" in wf_src or "YT-CLI.spec" in wf_src,
+            "build-windows.yml debe empaquetar assets/mpv/lyrics_lrclib.lua en YT-CLI.exe",
+        )
+
+    def test_tray_ctypes_and_lyrics_queue_guards(self):
+        """Bandeja Win32 usa c_ssize_t/argtypes y las letras usan --sid=1 + --reset-on-next-file."""
+        with open(os.path.join(WINDOWS_DIR, "yt_cli_gui.py"), "r", encoding="utf-8") as f:
+            gui_src = f.read()
+        self.assertIn("LRESULT = ctypes.c_ssize_t", gui_src)
+        self.assertNotIn("WNDPROC = ctypes.WINFUNCTYPE(ctypes.c_longlong", gui_src)
+        self.assertIn("user32.DefWindowProcW.argtypes", gui_src)
+        self.assertIn("wintypes.LPCWSTR(32512)", gui_src)
+        self.assertIn('"--sid=1"', gui_src)
+        self.assertIn('"--reset-on-next-file=sub-files"', gui_src)
+        self.assertIn("override_track_meta", gui_src)
+
+    def test_search_worker_channel_query_encoding(self):
+        """_search_worker codifica con quote_plus las búsquedas @canal con espacios."""
+        stub = self._make_worker_stub(tempfile.gettempdir())
+        fake_proc = mock.MagicMock(returncode=0)
+        fake_proc.communicate.return_value = ("Song\tMiCanal\t03:00\tabc12345678\n", "")
+        with mock.patch.object(yt_cli_gui.subprocess, "Popen", return_value=fake_proc) as mock_popen:
+            stub._search_worker("@MiCanal rock & pop", "10")
+        called_cmd = mock_popen.call_args_list[0][0][0]
+        self.assertEqual(
+            called_cmd[-1],
+            "https://www.youtube.com/@MiCanal/search?query=rock+%26+pop",
+        )
 
 
 if __name__ == "__main__":

@@ -57,7 +57,7 @@ jobs:
         working-directory: windows
         shell: cmd
         run: |
-          pyinstaller --noconsole --onefile --icon=app.ico --add-data "app.ico;." --name=YT-CLI yt_cli_gui.py
+          pyinstaller --noconsole --onefile --icon=app.ico --add-data "app.ico;." --add-data "../assets/mpv/lyrics_lrclib.lua;mpv" --name=YT-CLI yt_cli_gui.py
 
       - name: Smoke-Test de Integridad y Muxing en Windows VM
         shell: powershell

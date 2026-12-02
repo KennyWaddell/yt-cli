@@ -18,7 +18,7 @@ import shutil
 import tempfile
 import webbrowser
 import urllib.request
-from urllib.parse import urlparse, parse_qs, quote
+from urllib.parse import urlparse, parse_qs, quote, quote_plus
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
@@ -303,7 +303,7 @@ def remove_download_ids(entry_ids):
     save_downloads_data(items)
 
 
-_M3U_URL_RE = re.compile(r"^https?://\S+\.m3u8?(?:[?#].*)?$", re.IGNORECASE)
+_M3U_URL_RE = re.compile(r"^https?://\S+(?:\.m3u8?(?:[?#].*)?|[?&](?:type|output)=m3u(?:_plus|8)?(?:&|$))", re.IGNORECASE)
 _M3U_GROUP_RE = re.compile(r'group-title="([^"]*)"', re.IGNORECASE)
 _IPTV_ALLOWED_SCHEMES = ("http://", "https://", "rtmp://", "rtsp://", "udp://", "rtp://")
 _SPOTIFY_URL_RE = re.compile(
@@ -333,7 +333,7 @@ def resolve_ytsearch_fast(ytsearch_ref):
     q = re.sub(r"^ytsearch\d*:", "", (ytsearch_ref or "")).strip()
     if not q:
         return ytsearch_ref
-    url = "https://www.youtube.com/results?search_query=" + quote(q)
+    url = "https://www.youtube.com/results?search_query=" + quote_plus(q)
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
         html = urllib.request.urlopen(req, timeout=6).read().decode("utf-8", errors="ignore")
@@ -698,11 +698,12 @@ class YtCliGUI:
         self.normalize_audio = settings.get("normalize_audio", False)
         self.pip_mode = settings.get("pip_mode", False)
         self.record_stream = settings.get("record_stream", False)
-        self.lyrics_audio = settings.get("lyrics_audio", True)
+        self.lyrics_mode = settings.get("lyrics_mode") or ("auto" if settings.get("lyrics_audio", True) else "off")
         self.minimize_to_tray = settings.get("minimize_to_tray", False)
         self._tray_active = False
         self._tray_hwnd = None
         self._tray_thread = None
+        self._temp_lrc_files = []
         self._channel_popup = None
         self._updating_ytdlp = False
         self._btn_update_ytdlp_ref = None
@@ -1457,7 +1458,11 @@ class YtCliGUI:
         return None
 
     def _is_supported_clipboard_url(self, text):
-        if not text or not (text.startswith("http://") or text.startswith("https://")):
+        if not text:
+            return False
+        if is_m3u_source(text) or is_spotify_url(text):
+            return True
+        if not (text.startswith("http://") or text.startswith("https://")):
             return False
         try:
             host = (urlparse(text).hostname or "").lower()
@@ -1485,6 +1490,9 @@ class YtCliGUI:
                 messagebox.showwarning(s["clip_title"], s["clip_empty"])
                 return
             self._set_query_text(clip)
+            if is_m3u_source(clip) or is_spotify_url(clip):
+                self.start_search()
+                return
             if clip.startswith("http://") or clip.startswith("https://"):
                 for item in self.tree.get_children():
                     self.tree.delete(item)
@@ -1570,6 +1578,10 @@ class YtCliGUI:
 
     def open_iptv_file_dialog(self):
         s = self.get_strings()
+        cur_q = self._get_query_text()
+        if is_m3u_source(cur_q):
+            self.start_search()
+            return
         last_iptv = load_settings().get("last_iptv", "")
         if last_iptv and (last_iptv.lower().startswith(("http://", "https://")) or os.path.isfile(last_iptv)):
             ans = messagebox.askyesnocancel(
@@ -1724,7 +1736,7 @@ class YtCliGUI:
             parts = query.split(None, 1)
             ch = parts[0][1:]
             if len(parts) > 1:
-                search_target = f"https://www.youtube.com/@{ch}/search?query={parts[1]}"
+                search_target = f"https://www.youtube.com/@{ch}/search?query={quote_plus(parts[1])}"
                 extra_args = ["--playlist-end", str(limit)]
             else:
                 search_target = f"https://www.youtube.com/@{ch}/videos"
@@ -2299,18 +2311,14 @@ class YtCliGUI:
         )
         cb_rec.pack(pady=(0, 4), padx=20, anchor="w")
 
-        var_lyrics = tk.BooleanVar(value=self.lyrics_audio)
-        cb_lyrics = tk.Checkbutton(
-            dialog,
-            text=s["opts_lyrics_audio"],
-            variable=var_lyrics,
-            font=("sans-serif", 9),
-            bg=pal["card_bg"],
-            fg=pal["fg"],
-            selectcolor=pal["entry_bg"],
-            activebackground=pal["card_bg"]
-        )
-        cb_lyrics.pack(pady=(0, 4), padx=20, anchor="w")
+        row_lyrics = tk.Frame(dialog, bg=pal["card_bg"])
+        row_lyrics.pack(fill=tk.X, padx=20, pady=(0, 4))
+        tk.Label(row_lyrics, text=s["opts_lyrics_mode"], font=("sans-serif", 9), bg=pal["card_bg"], fg=pal["fg"]).pack(side=tk.LEFT)
+        lyr_choices = [s["opts_lyrics_auto"], s["opts_lyrics_always"], s["opts_lyrics_off"]]
+        lyr_idx_map = {"auto": 0, "always": 1, "off": 2}
+        var_lyrics_mode = tk.StringVar(value=lyr_choices[lyr_idx_map.get(self.lyrics_mode, 0)])
+        cb_lyrics_mode = ttk.Combobox(row_lyrics, textvariable=var_lyrics_mode, values=lyr_choices, width=22, state="readonly")
+        cb_lyrics_mode.pack(side=tk.RIGHT)
 
         var_tray = tk.BooleanVar(value=self.minimize_to_tray)
         cb_tray = tk.Checkbutton(
@@ -2368,14 +2376,15 @@ class YtCliGUI:
             self.normalize_audio = var_norm.get()
             self.pip_mode = var_pip.get()
             self.record_stream = var_rec.get()
-            self.lyrics_audio = var_lyrics.get()
+            lyr_sel_idx = cb_lyrics_mode.current()
+            self.lyrics_mode = ["auto", "always", "off"][lyr_sel_idx if 0 <= lyr_sel_idx <= 2 else 0]
             self.minimize_to_tray = var_tray.get()
             settings = load_settings()
             settings["sponsorblock_mark"] = self.sponsorblock_mark
             settings["normalize_audio"] = self.normalize_audio
             settings["pip_mode"] = self.pip_mode
             settings["record_stream"] = self.record_stream
-            settings["lyrics_audio"] = self.lyrics_audio
+            settings["lyrics_mode"] = self.lyrics_mode
             settings["minimize_to_tray"] = self.minimize_to_tray
             save_settings(settings)
             dialog.destroy()
@@ -2427,7 +2436,7 @@ class YtCliGUI:
             err = s["upd_exec_err"].format(exc=exc)
             self.msg_queue.put(("ytdlp_update_done", (False, err)))
 
-    def play_selected(self, audio_only=False, safe_software=False, override_urls=None):
+    def play_selected(self, audio_only=False, safe_software=False, override_urls=None, override_track_meta=None):
         lang = self.current_lang
         s = self.get_strings(lang)
         if override_urls is not None:
@@ -2456,6 +2465,10 @@ class YtCliGUI:
             self._set_query_text(urls[0])
             self.start_search()
             return
+        if len(urls) == 1 and is_m3u_source(urls[0]) and ".m3u8" not in urls[0].lower():
+            self._set_query_text(urls[0])
+            self.start_search()
+            return
 
         mpv_cmd = get_binary_path("mpv")
         ytdlp_cmd = get_binary_path("yt-dlp")
@@ -2468,13 +2481,23 @@ class YtCliGUI:
         env["PYTHONUTF8"] = "1"
         env["PYTHONUNBUFFERED"] = "1"
 
-        # Registrar en historial solo en el lanzamiento inicial desde búsqueda/historial
-        if not safe_software and not self.is_viewing_downloads and override_urls is None:
+        track_meta = []
+        if override_track_meta is not None:
+            track_meta = list(override_track_meta)
+        elif override_urls is None and not self.is_viewing_downloads:
             selected_ids = self.tree.selection()
             for item_id in selected_ids:
                 vals = self.tree.item(item_id, "values")
                 if vals and len(vals) >= 4:
-                    record_history_item(vals[0], vals[1], vals[2], vals[3])
+                    track_meta.append((vals[0], vals[1], parse_duration_to_seconds(vals[2])))
+                    if not safe_software:
+                        record_history_item(vals[0], vals[1], vals[2], vals[3])
+        if not track_meta and urls:
+            for u in urls:
+                if os.path.isfile(u):
+                    track_meta.append((os.path.splitext(os.path.basename(u))[0], "", 0))
+                else:
+                    track_meta.append(("", "", 0))
 
         # Detener cualquier reproducción previa de mpv antes de iniciar una nueva
         terminate_process_tree(self.mpv_process)
@@ -2515,18 +2538,11 @@ class YtCliGUI:
 
         if self.normalize_audio:
             cmd.append("--af=dynaudnorm")
-        if self.pip_mode:
-            cmd += ["--ontop", "--autofit=480x270"]
         if self.record_stream:
             rec_dir = getattr(self, "download_dir", "") or os.path.expanduser("~")
             os.makedirs(rec_dir, exist_ok=True)
             rec_path = os.path.join(rec_dir, f"stream_{time.strftime('%Y%m%d_%H%M%S')}.ts")
             cmd.append(f"--stream-record={rec_path}")
-
-        if audio_only and self.lyrics_audio:
-            lua_path = get_lyrics_lua_path()
-            if lua_path:
-                cmd.append(f"--script={lua_path.replace(chr(92), '/')}")
 
         has_live_sel = any(
             (self.tree.item(it, "values") or ("", "", ""))[2] == "LIVE"
@@ -2565,14 +2581,144 @@ class YtCliGUI:
             if IS_WINDOWS:
                 cmd.append("--dither=no")
 
-        play_urls = []
-        for u in urls:
-            if u.startswith("ytsearch"):
-                resolved = resolve_ytsearch_fast(u)
-                play_urls.append(f"ytdl://{resolved}" if resolved.startswith("ytsearch") else resolved)
-            else:
-                play_urls.append(u)
-        cmd += play_urls
+        # Aplicar modo PiP después del bloque audio/video para no ser sobrescrito por --geometry=560x220
+        if self.pip_mode:
+            cmd += ["--ontop", "--geometry=480x270" if audio_only else "--autofit=480x270"]
+
+        want_lyrics = (self.lyrics_mode == "always") or (audio_only and self.lyrics_mode == "auto")
+        if want_lyrics and len(urls) > 1 and shutil.which("curl"):
+            lua_path = get_lyrics_lua_path()
+            if lua_path:
+                cmd.append(f"--script={lua_path.replace(chr(92), '/')}")
+
+        def _cleanup_launch_temps(temp_paths):
+            for p in temp_paths:
+                try:
+                    if os.path.isfile(p):
+                        os.remove(p)
+                except OSError:
+                    pass
+                try:
+                    self._temp_lrc_files.remove(p)
+                except ValueError:
+                    pass
+
+        def _spawn_mpv(final_cmd, launch_temps):
+            try:
+                if os.path.isfile(mpv_log_path):
+                    os.remove(mpv_log_path)
+            except OSError:
+                pass
+            try:
+                proc = subprocess.Popen(final_cmd, env=env)
+                self.mpv_process = proc
+
+                # Monitoreo continuo del proceso mpv mientras esté activo
+                def monitor_mpv(shown_playing=False):
+                    if self.mpv_process is not proc:
+                        return
+                    poll_code = proc.poll()
+                    if poll_code is not None:
+                        self.mpv_process = None
+                        _cleanup_launch_temps(launch_temps)
+                        if not self._is_downloading:
+                            self.prog_bar.stop()
+                            self.btn_cancel.config(state=tk.DISABLED)
+                        if poll_code != 0:
+                            if IS_WINDOWS and not audio_only and not safe_software and (poll_code < 0 or poll_code > 4):
+                                self.play_selected(
+                                    audio_only=False,
+                                    safe_software=True,
+                                    override_urls=urls,
+                                    override_track_meta=track_meta,
+                                )
+                                return
+                            log_txt = _read_mpv_log()
+                            err_lines = [
+                                ln.strip() for ln in log_txt.splitlines()
+                                if "ERROR:" in ln or "[e][" in ln or "Failed to decrypt with DPAPI" in ln
+                            ]
+                            raw_detail = err_lines[-1] if err_lines else ""
+                            friendly = format_ytdlp_error(raw_detail, lang=lang) if raw_detail else ""
+                            if friendly and friendly != raw_detail:
+                                self.status_var.set(friendly.splitlines()[0])
+                                messagebox.showwarning("YT-CLI", friendly)
+                            elif raw_detail:
+                                self.status_var.set(s["mpv_closed_detail"].format(code=poll_code, detail=raw_detail))
+                            else:
+                                self.status_var.set(s["mpv_closed_unexpected"].format(code=poll_code))
+                        else:
+                            self.status_var.set(s["ready"])
+                        return
+
+                    if not shown_playing:
+                        log_txt = _read_mpv_log()
+                        if any(tok in log_txt for tok in ("Starting playback...", "VO: [", "AO: [")):
+                            if not self._is_downloading:
+                                self.prog_bar.stop()
+                            shown_playing = True
+                            self.status_var.set(s["mpv_playing_audio"] if audio_only else s["mpv_playing_video"])
+
+                    self.root.after(1200, lambda: monitor_mpv(shown_playing))
+
+                self.root.after(1000, lambda: monitor_mpv(False))
+            except FileNotFoundError:
+                _cleanup_launch_temps(launch_temps)
+                self.prog_bar.stop()
+                self.btn_cancel.config(state=tk.DISABLED)
+                self.status_var.set(s["ready"])
+                messagebox.showerror("Error", s["mpv_not_found"].format(cmd=mpv_cmd))
+
+        def _prepare_and_spawn():
+            prep_cmd = list(cmd)
+            launch_temps = []
+            play_urls = []
+            for u in urls:
+                if u.startswith("ytsearch"):
+                    resolved = resolve_ytsearch_fast(u)
+                    play_urls.append(f"ytdl://{resolved}" if resolved.startswith("ytsearch") else resolved)
+                else:
+                    play_urls.append(u)
+
+            # Pre-cargar letra sincronizada LRCLIB vía Python (TLS 1.2+ nativo sin depender de curl en Win 7/8.1)
+            if want_lyrics and track_meta:
+                t_title, t_chan, t_dur = track_meta[0]
+                if t_title:
+                    _, synced_lrc = fetch_lrclib_lyrics(t_title, artist_hint=t_chan, duration_hint=(t_dur or None))
+                    if synced_lrc:
+                        try:
+                            fd, lrc_path = tempfile.mkstemp(prefix="ytcli_gui_lyr_", suffix=".lrc")
+                            with os.fdopen(fd, "w", encoding="utf-8") as lf:
+                                lf.write(synced_lrc + "\n")
+                            self._temp_lrc_files.append(lrc_path)
+                            launch_temps.append(lrc_path)
+                            prep_cmd += [
+                                f"--sub-file={lrc_path.replace(chr(92), '/')}",
+                                "--sub-visibility=yes",
+                                "--sid=1",
+                            ]
+                            if len(play_urls) > 1:
+                                prep_cmd.append("--reset-on-next-file=sub-files")
+                        except Exception:
+                            pass
+
+            if len(play_urls) > 1 and len(track_meta) == len(play_urls) and any(m[0] for m in track_meta):
+                try:
+                    fd, m3u_path = tempfile.mkstemp(prefix="ytcli_gui_pl_", suffix=".m3u")
+                    with os.fdopen(fd, "w", encoding="utf-8") as mf:
+                        mf.write("#EXTM3U\n")
+                        for u_item, (m_title, m_ch, _) in zip(play_urls, track_meta):
+                            lbl = f"{m_title} [{m_ch}]" if (m_title and m_ch) else (m_title or u_item)
+                            lbl = lbl.replace("\r", " ").replace("\n", " ")
+                            mf.write(f"#EXTINF:-1,{lbl}\n{u_item}\n")
+                    self._temp_lrc_files.append(m3u_path)
+                    launch_temps.append(m3u_path)
+                    play_urls = [m3u_path]
+                except Exception:
+                    pass
+
+            prep_cmd += play_urls
+            self.root.after(0, lambda: _spawn_mpv(prep_cmd, launch_temps))
 
         def _read_mpv_log():
             try:
@@ -2583,63 +2729,7 @@ class YtCliGUI:
                 pass
             return ""
 
-        try:
-            try:
-                if os.path.isfile(mpv_log_path):
-                    os.remove(mpv_log_path)
-            except OSError:
-                pass
-            proc = subprocess.Popen(cmd, env=env)
-            self.mpv_process = proc
-
-            # Monitoreo continuo del proceso mpv mientras esté activo
-            def monitor_mpv(shown_playing=False):
-                if self.mpv_process is not proc:
-                    return
-                poll_code = proc.poll()
-                if poll_code is not None:
-                    self.mpv_process = None
-                    if not self._is_downloading:
-                        self.prog_bar.stop()
-                        self.btn_cancel.config(state=tk.DISABLED)
-                    if poll_code != 0:
-                        if IS_WINDOWS and not audio_only and not safe_software and (poll_code < 0 or poll_code > 4):
-                            self.play_selected(audio_only=False, safe_software=True, override_urls=urls)
-                            return
-                        log_txt = _read_mpv_log()
-                        err_lines = [
-                            ln.strip() for ln in log_txt.splitlines()
-                            if "ERROR:" in ln or "[e][" in ln or "Failed to decrypt with DPAPI" in ln
-                        ]
-                        raw_detail = err_lines[-1] if err_lines else ""
-                        friendly = format_ytdlp_error(raw_detail, lang=lang) if raw_detail else ""
-                        if friendly and friendly != raw_detail:
-                            self.status_var.set(friendly.splitlines()[0])
-                            messagebox.showwarning("YT-CLI", friendly)
-                        elif raw_detail:
-                            self.status_var.set(s["mpv_closed_detail"].format(code=poll_code, detail=raw_detail))
-                        else:
-                            self.status_var.set(s["mpv_closed_unexpected"].format(code=poll_code))
-                    else:
-                        self.status_var.set(s["ready"])
-                    return
-
-                if not shown_playing:
-                    log_txt = _read_mpv_log()
-                    if any(tok in log_txt for tok in ("Starting playback...", "VO: [", "AO: [")):
-                        if not self._is_downloading:
-                            self.prog_bar.stop()
-                        shown_playing = True
-                        self.status_var.set(s["mpv_playing_audio"] if audio_only else s["mpv_playing_video"])
-
-                self.root.after(1200, lambda: monitor_mpv(shown_playing))
-
-            self.root.after(1000, lambda: monitor_mpv(False))
-        except FileNotFoundError:
-            self.prog_bar.stop()
-            self.btn_cancel.config(state=tk.DISABLED)
-            self.status_var.set(s["ready"])
-            messagebox.showerror("Error", s["mpv_not_found"].format(cmd=mpv_cmd))
+        threading.Thread(target=_prepare_and_spawn, daemon=True).start()
 
     def _get_selected_duration_seconds(self):
         selected = self.tree.selection()
@@ -3575,9 +3665,49 @@ class YtCliGUI:
             try:
                 from ctypes import wintypes
 
+                LRESULT = ctypes.c_ssize_t
                 user32 = ctypes.windll.user32
                 shell32 = ctypes.windll.shell32
                 kernel32 = ctypes.windll.kernel32
+
+                kernel32.GetModuleHandleW.argtypes = [wintypes.LPCWSTR]
+                kernel32.GetModuleHandleW.restype = wintypes.HINSTANCE
+                user32.DefWindowProcW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+                user32.DefWindowProcW.restype = LRESULT
+                user32.CreateWindowExW.argtypes = [
+                    wintypes.DWORD, wintypes.LPCWSTR, wintypes.LPCWSTR, wintypes.DWORD,
+                    ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                    wintypes.HWND, wintypes.HMENU, wintypes.HINSTANCE, wintypes.LPVOID,
+                ]
+                user32.CreateWindowExW.restype = wintypes.HWND
+                user32.DestroyWindow.argtypes = [wintypes.HWND]
+                user32.DestroyWindow.restype = wintypes.BOOL
+                user32.PostMessageW.argtypes = [wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM]
+                user32.PostMessageW.restype = wintypes.BOOL
+                user32.LoadImageW.argtypes = [
+                    wintypes.HINSTANCE, wintypes.LPCWSTR, wintypes.UINT,
+                    ctypes.c_int, ctypes.c_int, wintypes.UINT,
+                ]
+                user32.LoadImageW.restype = wintypes.HANDLE
+                user32.LoadIconW.argtypes = [wintypes.HINSTANCE, wintypes.LPCWSTR]
+                user32.LoadIconW.restype = wintypes.HICON
+                user32.CreatePopupMenu.argtypes = []
+                user32.CreatePopupMenu.restype = wintypes.HMENU
+                user32.AppendMenuW.argtypes = [wintypes.HMENU, wintypes.UINT, wintypes.UINT_PTR if hasattr(wintypes, "UINT_PTR") else ctypes.c_size_t, wintypes.LPCWSTR]
+                user32.AppendMenuW.restype = wintypes.BOOL
+                user32.GetCursorPos.argtypes = [ctypes.POINTER(wintypes.POINT)]
+                user32.GetCursorPos.restype = wintypes.BOOL
+                user32.SetForegroundWindow.argtypes = [wintypes.HWND]
+                user32.SetForegroundWindow.restype = wintypes.BOOL
+                user32.TrackPopupMenu.argtypes = [
+                    wintypes.HMENU, wintypes.UINT, ctypes.c_int, ctypes.c_int,
+                    ctypes.c_int, wintypes.HWND, wintypes.LPVOID,
+                ]
+                user32.TrackPopupMenu.restype = wintypes.BOOL
+                user32.DestroyMenu.argtypes = [wintypes.HMENU]
+                user32.DestroyMenu.restype = wintypes.BOOL
+                user32.PostQuitMessage.argtypes = [ctypes.c_int]
+                user32.PostQuitMessage.restype = None
 
                 WM_APP_TRAY = 0x8001
                 WM_COMMAND = 0x0111
@@ -3611,7 +3741,7 @@ class YtCliGUI:
                         ("dwInfoFlags", wintypes.DWORD),
                     ]
 
-                WNDPROC = ctypes.WINFUNCTYPE(ctypes.c_longlong, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+                WNDPROC = ctypes.WINFUNCTYPE(LRESULT, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
 
                 class WNDCLASSW(ctypes.Structure):
                     _fields_ = [
@@ -3677,7 +3807,7 @@ class YtCliGUI:
                 if ico_path:
                     hicon = user32.LoadImageW(None, ico_path, 1, 16, 16, 0x00000010)
                 if not hicon:
-                    hicon = user32.LoadIconW(None, 32512)  # IDI_APPLICATION
+                    hicon = user32.LoadIconW(None, wintypes.LPCWSTR(32512))  # IDI_APPLICATION
 
                 nid = NOTIFYICONDATAW()
                 nid.cbSize = ctypes.sizeof(NOTIFYICONDATAW)
@@ -3697,6 +3827,8 @@ class YtCliGUI:
                 user32.UnregisterClassW(cls_name, hinst)
             except Exception:
                 self._tray_active = False
+                self._tray_hwnd = None
+                self.root.after(0, self.restore_from_tray)
 
         self._tray_thread = threading.Thread(target=_tray_loop, daemon=True)
         self._tray_thread.start()
@@ -3705,6 +3837,12 @@ class YtCliGUI:
         """Mata limpiamente todos los subprocesos al cerrar la ventana."""
         self.is_cancelled = True
         self._tray_remove()
+        for lrc_f in getattr(self, "_temp_lrc_files", []):
+            try:
+                if os.path.isfile(lrc_f):
+                    os.remove(lrc_f)
+            except OSError:
+                pass
         terminate_process_tree(self.mpv_process)
         terminate_process_tree(self.active_process)
         terminate_process_tree(self.search_process)
