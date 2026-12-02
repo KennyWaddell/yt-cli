@@ -17,7 +17,8 @@ import re
 import shutil
 import tempfile
 import webbrowser
-from urllib.parse import urlparse, parse_qs
+import urllib.request
+from urllib.parse import urlparse, parse_qs, quote
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 
@@ -66,6 +67,135 @@ def get_base_dir():
     if getattr(sys, "frozen", False):
         return sys._MEIPASS
     return os.path.dirname(os.path.abspath(__file__))
+
+
+def get_lyrics_lua_path():
+    candidates = [
+        os.path.join(get_base_dir(), "mpv", "lyrics_lrclib.lua"),
+        os.path.join(os.path.dirname(get_base_dir()), "assets", "mpv", "lyrics_lrclib.lua"),
+    ]
+    for p in candidates:
+        if os.path.isfile(p):
+            return p
+    return ""
+
+
+_LRCLIB_TAG_RE = re.compile(
+    r"(\([^)]*(official|lyric|letra|video|audio|remaster|hd|4k|sub|feat\.?|ft\.?)[^)]*\)"
+    r"|\[[^\]]*(official|lyric|letra|video|audio|remaster|hd|4k|sub|feat\.?|ft\.?)[^\]]*\])",
+    re.IGNORECASE,
+)
+_LRC_TS_RE = re.compile(r"\[[0-9]{1,2}:[0-9]{2}(?:[.:][0-9]{1,3})?\]")
+
+
+def _clean_lyrics_title(raw):
+    s = re.sub(r"\s+(?:\||//)\s+.*$", "", str(raw or ""))
+    s = _LRCLIB_TAG_RE.sub("", s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def _clean_lyrics_artist(raw):
+    return re.sub(r"\s*-\s*Topic$", "", str(raw or ""), flags=re.IGNORECASE).strip()
+
+
+def _lyrics_words_match(haystack, needle):
+    hl = (haystack or "").lower()
+    words = [w for w in re.findall(r"[^\W_]{3,}", (needle or "").lower())]
+    if not words:
+        return True
+    return all(w in hl for w in words)
+
+
+def _lrclib_item_matches(item, expected_title, expected_artist="", expected_dur=None):
+    if not isinstance(item, dict):
+        return False
+    if expected_dur and isinstance(item.get("duration"), (int, float)):
+        if abs(float(item["duration"]) - float(expected_dur)) > 15:
+            return False
+    cand = f"{item.get('artistName', '')} {item.get('trackName', '')}"
+    if not _lyrics_words_match(cand, expected_title):
+        return False
+    if expected_artist and not _lyrics_words_match(cand, expected_artist):
+        return False
+    return True
+
+
+def fetch_lrclib_lyrics(title, artist_hint="", duration_hint=None):
+    cleaned = _clean_lyrics_title(title)
+    if len(cleaned) < 3:
+        return "", ""
+    if " - " in cleaned:
+        artist, track = cleaned.split(" - ", 1)
+        artist, track = artist.strip(), track.strip()
+    else:
+        artist, track = _clean_lyrics_artist(artist_hint), cleaned
+
+    ua = "YT-CLI/1.8 (https://github.com/KennyWaddell/yt-cli)"
+    urls = []
+    if artist and track:
+        u = f"https://lrclib.net/api/get?artist_name={quote(artist)}&track_name={quote(track)}"
+        if duration_hint:
+            u += f"&duration={int(round(duration_hint))}"
+        urls.append((u, False))
+    q = f"{artist} {track}".strip() if artist else cleaned
+    urls.append((f"https://lrclib.net/api/search?q={quote(q)}", True))
+    for url, is_search in urls:
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": ua})
+            with urllib.request.urlopen(req, timeout=6) as resp:
+                data = json.loads(resp.read().decode("utf-8", errors="ignore"))
+            items = data if isinstance(data, list) else [data]
+            for item in items:
+                if is_search and not _lrclib_item_matches(item, track, artist, duration_hint):
+                    continue
+                if not is_search and duration_hint and isinstance(item.get("duration"), (int, float)):
+                    if abs(float(item["duration"]) - float(duration_hint)) > 15:
+                        continue
+                plain = (item.get("plainLyrics") or "").strip()
+                synced = (item.get("syncedLyrics") or "").strip()
+                if not plain and synced:
+                    plain = _LRC_TS_RE.sub("", synced).strip()
+                if plain or synced:
+                    return plain, synced
+        except Exception:
+            continue
+    return "", ""
+
+
+def fetch_lrclib_plain_lyrics(title, artist_hint="", duration_hint=None):
+    plain, _ = fetch_lrclib_lyrics(title, artist_hint=artist_hint, duration_hint=duration_hint)
+    return plain
+
+
+def embed_lyrics_in_audio(audio_path, ffmpeg_cmd="ffmpeg", title_hint="", artist_hint="", duration_hint=None):
+    if not audio_path or not os.path.isfile(audio_path):
+        return False
+    title = title_hint or os.path.splitext(os.path.basename(audio_path))[0]
+    lyrics, _ = fetch_lrclib_lyrics(title, artist_hint=artist_hint, duration_hint=duration_hint)
+    if not lyrics:
+        return False
+    ext = os.path.splitext(audio_path)[1].lower()
+    tmp_out = f"{audio_path}.ytcli_tmp{ext}"
+    cmd = [ffmpeg_cmd, "-y", "-v", "error", "-i", audio_path, "-map", "0", "-c", "copy"]
+    if ext == ".mp3":
+        cmd += ["-id3v2_version", "3"]
+    cmd += ["-metadata", f"lyrics={lyrics}", tmp_out]
+    kwargs = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+    if IS_WINDOWS:
+        kwargs["creationflags"] = subprocess.CREATE_NO_WINDOW
+    try:
+        res = subprocess.run(cmd, **kwargs)
+        if res.returncode == 0 and os.path.isfile(tmp_out) and os.path.getsize(tmp_out) > 0:
+            os.replace(tmp_out, audio_path)
+            return True
+    except Exception:
+        pass
+    if os.path.exists(tmp_out):
+        try:
+            os.remove(tmp_out)
+        except Exception:
+            pass
+    return False
 
 def get_config_dir():
     if IS_WINDOWS:
@@ -171,6 +301,167 @@ def remove_download_ids(entry_ids):
     targets = set(entry_ids)
     items = [it for it in load_downloads_data() if it.get("id") not in targets]
     save_downloads_data(items)
+
+
+_M3U_URL_RE = re.compile(r"^https?://\S+\.m3u8?(?:[?#].*)?$", re.IGNORECASE)
+_M3U_GROUP_RE = re.compile(r'group-title="([^"]*)"', re.IGNORECASE)
+_IPTV_ALLOWED_SCHEMES = ("http://", "https://", "rtmp://", "rtsp://", "udp://", "rtp://")
+_SPOTIFY_URL_RE = re.compile(
+    r"^(?:https?://open\.spotify\.com/(?:intl-[a-z-]+/)?(playlist|album|track)/([A-Za-z0-9]+)(?:[?#].*)?|spotify:(playlist|album|track):([A-Za-z0-9]+))$",
+    re.IGNORECASE,
+)
+_NEXT_DATA_RE = re.compile(r'<script[^>]+id="__NEXT_DATA__"[^>]*>(.*?)</script>', re.DOTALL | re.IGNORECASE)
+
+
+def parse_spotify_url(url):
+    m = _SPOTIFY_URL_RE.match((url or "").strip())
+    if not m:
+        return None
+    kind = (m.group(1) or m.group(3) or "").lower()
+    sid = m.group(2) or m.group(4) or ""
+    if kind and sid:
+        return kind, sid
+    return None
+
+
+def is_spotify_url(url):
+    return parse_spotify_url(url) is not None
+
+
+def resolve_ytsearch_fast(ytsearch_ref):
+    """Resuelve rápidamente ytsearch1:<query> a una URL watch?v=... vía HTTP ligero."""
+    q = re.sub(r"^ytsearch\d*:", "", (ytsearch_ref or "")).strip()
+    if not q:
+        return ytsearch_ref
+    url = "https://www.youtube.com/results?search_query=" + quote(q)
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+        html = urllib.request.urlopen(req, timeout=6).read().decode("utf-8", errors="ignore")
+        m = re.search(r'"videoId":"([A-Za-z0-9_-]{11})"', html)
+        if m:
+            return f"https://www.youtube.com/watch?v={m.group(1)}"
+    except Exception:
+        pass
+    return ytsearch_ref
+
+
+def _format_ms_duration(ms):
+    try:
+        total = max(0, int(round(float(ms) / 1000.0)))
+    except Exception:
+        return "--:--"
+    if total <= 0:
+        return "--:--"
+    h, rem = divmod(total, 3600)
+    m, s = divmod(rem, 60)
+    return f"{h}:{m:02d}:{s:02d}" if h else f"{m}:{s:02d}"
+
+
+def parse_spotify_embed_html(html):
+    """Extrae pistas (título, artista, duración) desde el HTML /embed/ de Spotify."""
+    m = _NEXT_DATA_RE.search(html or "")
+    if not m:
+        return []
+    try:
+        data = json.loads(m.group(1))
+    except Exception:
+        return []
+    ent = data.get("props", {}).get("pageProps", {}).get("state", {}).get("data", {}).get("entity", {})
+    if not isinstance(ent, dict):
+        return []
+    items = []
+    track_list = ent.get("trackList") or []
+    if track_list:
+        for tr in track_list:
+            if not isinstance(tr, dict):
+                continue
+            title = (tr.get("title") or "").strip()
+            artist = (tr.get("subtitle") or "").strip()
+            if not title:
+                continue
+            q = f"{artist} - {title}" if artist else title
+            items.append({
+                "title": title,
+                "channel": artist or "Spotify",
+                "duration": _format_ms_duration(tr.get("duration")),
+                "id": f"ytsearch1:{q}",
+            })
+    elif ent.get("name"):
+        title = str(ent.get("name") or "").strip()
+        artists = [a.get("name", "").strip() for a in (ent.get("artists") or []) if isinstance(a, dict) and a.get("name")]
+        artist = ", ".join(artists)
+        q = f"{artist} - {title}" if artist else title
+        items.append({
+            "title": title,
+            "channel": artist or "Spotify",
+            "duration": _format_ms_duration(ent.get("duration")),
+            "id": f"ytsearch1:{q}",
+        })
+    return items
+
+
+def parse_spotify_embed_name(html):
+    m = _NEXT_DATA_RE.search(html or "")
+    if not m:
+        return ""
+    try:
+        data = json.loads(m.group(1))
+        ent = data.get("props", {}).get("pageProps", {}).get("state", {}).get("data", {}).get("entity", {})
+        return str(ent.get("name") or "").strip() if isinstance(ent, dict) else ""
+    except Exception:
+        return ""
+
+
+def is_m3u_source(text):
+    """Devuelve True si text es una URL .m3u/.m3u8 o un archivo local .m3u/.m3u8."""
+    s = (text or "").strip().strip('"').strip("'")
+    if not s:
+        return False
+    if _M3U_URL_RE.match(s):
+        return True
+    if s.lower().endswith((".m3u", ".m3u8")) and os.path.isfile(s):
+        return True
+    return False
+
+
+def is_iptv_stream_url(url):
+    low = (url or "").strip().lower()
+    if low.startswith(("rtmp://", "rtsp://", "udp://", "rtp://")):
+        return True
+    return ".m3u8" in low
+
+
+def parse_m3u_content(content):
+    """Parsea entradas #EXTINF de una lista M3U/M3U8 (BYOP) y devuelve canales válidos."""
+    if not content:
+        return []
+    if "#EXT-X-STREAM-INF" in content and "#EXTINF:" not in content:
+        return []
+    items = []
+    cur_title = ""
+    cur_group = "IPTV"
+    for raw_line in content.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        if line.startswith("#EXTINF"):
+            m_grp = _M3U_GROUP_RE.search(line)
+            cur_group = m_grp.group(1).strip() if (m_grp and m_grp.group(1).strip()) else "IPTV"
+            cur_title = line.rsplit(",", 1)[-1].strip() if "," in line else "Channel"
+        elif line.startswith("#"):
+            continue
+        else:
+            if line.lower().startswith(_IPTV_ALLOWED_SCHEMES):
+                title = cur_title or os.path.basename(line.split("?")[0]) or "Stream"
+                items.append({
+                    "title": title,
+                    "channel": cur_group,
+                    "duration": "LIVE",
+                    "id": line,
+                })
+            cur_title = ""
+            cur_group = "IPTV"
+    return items
 
 
 def is_playlist_url(url):
@@ -404,6 +695,14 @@ class YtCliGUI:
         self.sponsorblock_enabled = settings.get("sponsorblock", False)
         self.sponsorblock_profile = settings.get("sponsorblock_profile", "basic")
         self.sponsorblock_mark = settings.get("sponsorblock_mark", False)
+        self.normalize_audio = settings.get("normalize_audio", False)
+        self.pip_mode = settings.get("pip_mode", False)
+        self.record_stream = settings.get("record_stream", False)
+        self.lyrics_audio = settings.get("lyrics_audio", True)
+        self.minimize_to_tray = settings.get("minimize_to_tray", False)
+        self._tray_active = False
+        self._tray_hwnd = None
+        self._tray_thread = None
         self._channel_popup = None
         self._updating_ytdlp = False
         self._btn_update_ytdlp_ref = None
@@ -418,6 +717,7 @@ class YtCliGUI:
         self.sort_directions = {}
         self.last_search_results = []
         self.is_viewing_history = False
+        self.is_viewing_iptv = False
         self.is_viewing_downloads = False
         self._download_entry_map = {}
         self.is_cancelled = False
@@ -458,6 +758,7 @@ class YtCliGUI:
 
         self.check_clipboard_on_start()
         self.process_queue()
+        self.root.bind("<Unmap>", self._on_window_unmap)
         self.root.protocol("WM_DELETE_WINDOW", self.on_close)
 
     def setup_ui(self):
@@ -614,6 +915,19 @@ class YtCliGUI:
             cursor="hand2"
         )
         self.btn_downloads.pack(side=tk.LEFT, padx=(0, 4))
+
+        self.btn_iptv = tk.Button(
+            search_inner,
+            text="IPTV",
+            command=self.open_iptv_file_dialog,
+            font=("sans-serif", 9),
+            relief="flat",
+            bd=0,
+            padx=8,
+            pady=4,
+            cursor="hand2"
+        )
+        self.btn_iptv.pack(side=tk.LEFT, padx=(0, 4))
 
         self.btn_hist_opts = tk.Button(
             search_inner,
@@ -888,7 +1202,7 @@ class YtCliGUI:
         self.entry_query.configure(bg=pal["entry_bg"], fg=entry_fg_col, insertbackground=pal["entry_fg"], highlightbackground=pal["card_border"])
 
         # Botones secundarios
-        for btn in [self.btn_paste, self.btn_clear, self.btn_history, self.btn_downloads, self.btn_hist_opts, self.btn_browse, self.btn_open_folder, self.btn_play_aud, self.btn_dl_video, self.btn_dl_audio, self.btn_extract_subs, self.btn_cancel]:
+        for btn in [self.btn_paste, self.btn_clear, self.btn_history, self.btn_downloads, self.btn_iptv, self.btn_hist_opts, self.btn_browse, self.btn_open_folder, self.btn_play_aud, self.btn_dl_video, self.btn_dl_audio, self.btn_extract_subs, self.btn_cancel]:
             btn.configure(bg=pal["btn_secondary_bg"], fg=pal["btn_secondary_fg"], activebackground=pal["btn_hover"], activeforeground="#ffffff")
         self.btn_hist_clear.configure(bg="#7f1d1d", fg="#ffffff", activebackground="#991b1b", activeforeground="#ffffff")
 
@@ -1088,6 +1402,7 @@ class YtCliGUI:
         self.btn_search.config(text=s["search"])
         self.btn_history.config(text=s["history_back"] if self.is_viewing_history else s["history"])
         self.btn_downloads.config(text=s["history_back"] if self.is_viewing_downloads else s["downloads"])
+        self.btn_iptv.config(text=s["iptv_btn"])
         self.btn_hist_opts.config(text=s["history_opts"])
         self.btn_hist_clear.config(text=s["dl_clear_all"] if self.is_viewing_downloads else s["hist_clear_all"])
         self.lbl_limit.config(text=s["results_label"])
@@ -1189,6 +1504,7 @@ class YtCliGUI:
             self.tree.delete(item)
         self.last_search_results = []
         self.is_viewing_history = False
+        self.is_viewing_iptv = False
         self.btn_hist_clear.pack_forget()
         s = self.get_strings()
         self.btn_history.config(text=s["history"])
@@ -1252,6 +1568,82 @@ class YtCliGUI:
         order_txt = s["sort_desc"] if reverse else s["sort_asc"]
         self.status_var.set(s["table_sorted"].format(col=col_label, order=order_txt))
 
+    def open_iptv_file_dialog(self):
+        s = self.get_strings()
+        last_iptv = load_settings().get("last_iptv", "")
+        if last_iptv and (last_iptv.lower().startswith(("http://", "https://")) or os.path.isfile(last_iptv)):
+            ans = messagebox.askyesnocancel(
+                s["iptv_last_title"],
+                s["iptv_last_prompt"].format(src=last_iptv),
+            )
+            if ans is True:
+                self._set_query_text(last_iptv)
+                self.start_search()
+                return
+            if ans is None:
+                return
+        chosen = filedialog.askopenfilename(
+            title=s["iptv_pick_title"],
+            filetypes=[("M3U / M3U8 Playlists", "*.m3u *.m3u8"), ("All files", "*.*")]
+        )
+        if chosen:
+            self._set_query_text(chosen)
+            self.start_search()
+
+    def _iptv_worker(self, source):
+        s = self.get_strings(self.current_lang)
+        clean_src = source.strip().strip('"').strip("'")
+        try:
+            if clean_src.lower().startswith(("http://", "https://")):
+                req = urllib.request.Request(clean_src, headers={"User-Agent": "YT-CLI/1.8"})
+                with urllib.request.urlopen(req, timeout=10) as resp:
+                    content = resp.read(5 * 1024 * 1024).decode("utf-8", errors="ignore")
+            elif os.path.isfile(clean_src):
+                with open(clean_src, "r", encoding="utf-8", errors="ignore") as f:
+                    content = f.read(5 * 1024 * 1024)
+            else:
+                self.msg_queue.put(("search_error", s["iptv_empty"]))
+                return
+            items = parse_m3u_content(content)
+            if not items and (".m3u8" in clean_src.lower() or os.path.isfile(clean_src)):
+                items = [{
+                    "title": os.path.basename(clean_src.split("?")[0]) or "Live Stream",
+                    "channel": "IPTV",
+                    "duration": "LIVE",
+                    "id": clean_src,
+                }]
+            if items:
+                settings = load_settings()
+                settings["last_iptv"] = clean_src
+                save_settings(settings)
+                self.msg_queue.put(("search_done", items))
+            else:
+                self.msg_queue.put(("search_error", s["iptv_empty"]))
+        except Exception as e:
+            self.msg_queue.put(("search_error", str(e)))
+
+    def _spotify_worker(self, url):
+        s = self.get_strings(self.current_lang)
+        parsed = parse_spotify_url(url)
+        if not parsed:
+            self.msg_queue.put(("search_error", s["spotify_empty"]))
+            return
+        kind, sid = parsed
+        embed_url = f"https://open.spotify.com/embed/{kind}/{sid}"
+        try:
+            req = urllib.request.Request(embed_url, headers={"User-Agent": "Mozilla/5.0"})
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                html = resp.read(5 * 1024 * 1024).decode("utf-8", errors="ignore")
+            items = parse_spotify_embed_html(html)
+            if items:
+                sp_name = parse_spotify_embed_name(html) or sid
+                record_history_item(f"Spotify: {sp_name}", "Spotify", str(len(items)), url)
+                self.msg_queue.put(("search_done", items))
+            else:
+                self.msg_queue.put(("search_error", s["spotify_empty"]))
+        except Exception as e:
+            self.msg_queue.put(("search_error", str(e)))
+
     def start_search(self):
         if self._is_searching:
             return
@@ -1261,6 +1653,33 @@ class YtCliGUI:
             messagebox.showinfo(s["search"], s["search_empty"])
             return
 
+        if is_spotify_url(query):
+            self._is_searching = True
+            self.is_viewing_history = False
+            self.is_viewing_downloads = False
+            self.is_viewing_iptv = False
+            self.btn_search.config(state=tk.DISABLED)
+            self.prog_bar.start(10)
+            self.status_var.set(s["spotify_loading"])
+            for item in self.tree.get_children():
+                self.tree.delete(item)
+            threading.Thread(target=self._spotify_worker, args=(query,), daemon=True).start()
+            return
+
+        if is_m3u_source(query):
+            self._is_searching = True
+            self.is_viewing_history = False
+            self.is_viewing_downloads = False
+            self.is_viewing_iptv = True
+            self.btn_search.config(state=tk.DISABLED)
+            self.prog_bar.start(10)
+            self.status_var.set(s["iptv_loading"])
+            for item in self.tree.get_children():
+                self.tree.delete(item)
+            threading.Thread(target=self._iptv_worker, args=(query,), daemon=True).start()
+            return
+
+        self.is_viewing_iptv = False
         if (query.startswith("http://") or query.startswith("https://")) and not is_playlist_url(query):
             for item in self.tree.get_children():
                 self.tree.delete(item)
@@ -1363,7 +1782,7 @@ class YtCliGUI:
             for item_id in selected:
                 val = self.tree.item(item_id, "values")
                 video_ref = val[3]
-                if video_ref.startswith("http"):
+                if video_ref.lower().startswith(_IPTV_ALLOWED_SCHEMES) or video_ref.startswith("ytsearch"):
                     urls.append(video_ref)
                 else:
                     urls.append(f"https://www.youtube.com/watch?v={video_ref}")
@@ -1690,7 +2109,7 @@ class YtCliGUI:
         pal = THEMES[self.current_theme]
         dialog.configure(bg=pal["card_bg"])
 
-        lbl_title = tk.Label(dialog, text="YT-CLI v1.7", font=("sans-serif", 13, "bold"), bg=pal["card_bg"], fg=pal["fg"])
+        lbl_title = tk.Label(dialog, text="YT-CLI v1.8", font=("sans-serif", 13, "bold"), bg=pal["card_bg"], fg=pal["fg"])
         lbl_title.pack(pady=(14, 2))
         lbl_desc = tk.Label(
             dialog,
@@ -1752,7 +2171,7 @@ class YtCliGUI:
         s = self.get_strings()
         dialog = tk.Toplevel(self.root)
         dialog.title(s["help_title"])
-        dialog.geometry("540x430")
+        dialog.geometry("580x500")
         dialog.resizable(False, False)
         self._register_child_dialog(dialog)
 
@@ -1779,7 +2198,7 @@ class YtCliGUI:
             relief="solid",
             padx=12,
             pady=10,
-            height=17
+            height=21
         )
         txt_box.insert("1.0", help_text)
         txt_box.config(state=tk.DISABLED)
@@ -1805,7 +2224,7 @@ class YtCliGUI:
 
         dialog = tk.Toplevel(self.root)
         dialog.title(s["opts_title"])
-        dialog.geometry("490x315")
+        dialog.geometry("490x465")
         dialog.resizable(False, False)
         self._register_child_dialog(dialog)
 
@@ -1840,6 +2259,71 @@ class YtCliGUI:
             activebackground=pal["card_bg"]
         )
         cb_sb_mark.pack(pady=(0, 6), padx=20, anchor="w")
+
+        var_norm = tk.BooleanVar(value=self.normalize_audio)
+        cb_norm = tk.Checkbutton(
+            dialog,
+            text=s["opts_normalize_audio"],
+            variable=var_norm,
+            font=("sans-serif", 9),
+            bg=pal["card_bg"],
+            fg=pal["fg"],
+            selectcolor=pal["entry_bg"],
+            activebackground=pal["card_bg"]
+        )
+        cb_norm.pack(pady=(0, 4), padx=20, anchor="w")
+
+        var_pip = tk.BooleanVar(value=self.pip_mode)
+        cb_pip = tk.Checkbutton(
+            dialog,
+            text=s["opts_pip_mode"],
+            variable=var_pip,
+            font=("sans-serif", 9),
+            bg=pal["card_bg"],
+            fg=pal["fg"],
+            selectcolor=pal["entry_bg"],
+            activebackground=pal["card_bg"]
+        )
+        cb_pip.pack(pady=(0, 4), padx=20, anchor="w")
+
+        var_rec = tk.BooleanVar(value=self.record_stream)
+        cb_rec = tk.Checkbutton(
+            dialog,
+            text=s["opts_record_stream"],
+            variable=var_rec,
+            font=("sans-serif", 9),
+            bg=pal["card_bg"],
+            fg=pal["fg"],
+            selectcolor=pal["entry_bg"],
+            activebackground=pal["card_bg"]
+        )
+        cb_rec.pack(pady=(0, 4), padx=20, anchor="w")
+
+        var_lyrics = tk.BooleanVar(value=self.lyrics_audio)
+        cb_lyrics = tk.Checkbutton(
+            dialog,
+            text=s["opts_lyrics_audio"],
+            variable=var_lyrics,
+            font=("sans-serif", 9),
+            bg=pal["card_bg"],
+            fg=pal["fg"],
+            selectcolor=pal["entry_bg"],
+            activebackground=pal["card_bg"]
+        )
+        cb_lyrics.pack(pady=(0, 4), padx=20, anchor="w")
+
+        var_tray = tk.BooleanVar(value=self.minimize_to_tray)
+        cb_tray = tk.Checkbutton(
+            dialog,
+            text=s["opts_minimize_tray"],
+            variable=var_tray,
+            font=("sans-serif", 9),
+            bg=pal["card_bg"],
+            fg=pal["fg"],
+            selectcolor=pal["entry_bg"],
+            activebackground=pal["card_bg"]
+        )
+        cb_tray.pack(pady=(0, 6), padx=20, anchor="w")
 
         lbl_limit = tk.Label(
             dialog,
@@ -1881,8 +2365,18 @@ class YtCliGUI:
             data["enabled"] = var_enabled.get()
             save_history_data(data)
             self.sponsorblock_mark = var_sb_mark.get()
+            self.normalize_audio = var_norm.get()
+            self.pip_mode = var_pip.get()
+            self.record_stream = var_rec.get()
+            self.lyrics_audio = var_lyrics.get()
+            self.minimize_to_tray = var_tray.get()
             settings = load_settings()
             settings["sponsorblock_mark"] = self.sponsorblock_mark
+            settings["normalize_audio"] = self.normalize_audio
+            settings["pip_mode"] = self.pip_mode
+            settings["record_stream"] = self.record_stream
+            settings["lyrics_audio"] = self.lyrics_audio
+            settings["minimize_to_tray"] = self.minimize_to_tray
             save_settings(settings)
             dialog.destroy()
             self.status_var.set(s["opts_hist_enabled"] if data["enabled"] else s["opts_hist_disabled"])
@@ -1958,6 +2452,10 @@ class YtCliGUI:
             if not urls:
                 messagebox.showinfo(s["play_title"], s["select_video"])
                 return
+        if len(urls) == 1 and is_spotify_url(urls[0]):
+            self._set_query_text(urls[0])
+            self.start_search()
+            return
 
         mpv_cmd = get_binary_path("mpv")
         ytdlp_cmd = get_binary_path("yt-dlp")
@@ -2015,6 +2513,28 @@ class YtCliGUI:
         if self.sponsorblock_mark:
             cmd.append(f"--ytdl-raw-options-append=sponsorblock-mark={self.get_sponsorblock_cats()}")
 
+        if self.normalize_audio:
+            cmd.append("--af=dynaudnorm")
+        if self.pip_mode:
+            cmd += ["--ontop", "--autofit=480x270"]
+        if self.record_stream:
+            rec_dir = getattr(self, "download_dir", "") or os.path.expanduser("~")
+            os.makedirs(rec_dir, exist_ok=True)
+            rec_path = os.path.join(rec_dir, f"stream_{time.strftime('%Y%m%d_%H%M%S')}.ts")
+            cmd.append(f"--stream-record={rec_path}")
+
+        if audio_only and self.lyrics_audio:
+            lua_path = get_lyrics_lua_path()
+            if lua_path:
+                cmd.append(f"--script={lua_path.replace(chr(92), '/')}")
+
+        has_live_sel = any(
+            (self.tree.item(it, "values") or ("", "", ""))[2] == "LIVE"
+            for it in (self.tree.selection() if override_urls is None and not self.is_viewing_downloads else [])
+        )
+        if self.is_viewing_iptv or has_live_sel or any(is_iptv_stream_url(u) for u in urls):
+            cmd.append("--stream-lavf-o=reconnect=1,reconnect_streamed=1,reconnect_delay_max=5")
+
         if audio_only:
             # Ventana interactiva de audio con barra de tiempo, volumen, pausa y bucle
             cmd += [
@@ -2045,7 +2565,14 @@ class YtCliGUI:
             if IS_WINDOWS:
                 cmd.append("--dither=no")
 
-        cmd += urls
+        play_urls = []
+        for u in urls:
+            if u.startswith("ytsearch"):
+                resolved = resolve_ytsearch_fast(u)
+                play_urls.append(f"ytdl://{resolved}" if resolved.startswith("ytsearch") else resolved)
+            else:
+                play_urls.append(u)
+        cmd += play_urls
 
         def _read_mpv_log():
             try:
@@ -2281,7 +2808,7 @@ class YtCliGUI:
 
         dialog = tk.Toplevel(self.root)
         dialog.title(s["dl_audio_opts"])
-        dialog.geometry("460x520")
+        dialog.geometry("460x550")
         dialog.resizable(False, False)
         self._register_child_dialog(dialog)
 
@@ -2321,6 +2848,10 @@ class YtCliGUI:
         cb_th = tk.Checkbutton(dialog, text=s["dl_audio_thumb"], variable=var_thumb, bg=pal["card_bg"], fg=pal["fg"], selectcolor=pal["entry_bg"], activebackground=pal["card_bg"])
         cb_th.pack(pady=(4, 2), padx=22, anchor="w")
 
+        var_lyrics = tk.BooleanVar(value=False)
+        cb_lyrics_dl = tk.Checkbutton(dialog, text=s["dl_audio_embed_lyrics"], variable=var_lyrics, bg=pal["card_bg"], fg=pal["fg"], selectcolor=pal["entry_bg"], activebackground=pal["card_bg"])
+        cb_lyrics_dl.pack(pady=2, padx=22, anchor="w")
+
         var_split = tk.BooleanVar(value=False)
         cb_split = tk.Checkbutton(dialog, text=s["dl_audio_split"], variable=var_split, bg=pal["card_bg"], fg=pal["fg"], selectcolor=pal["entry_bg"], activebackground=pal["card_bg"])
         cb_split.pack(pady=2, padx=22, anchor="w")
@@ -2340,6 +2871,7 @@ class YtCliGUI:
             fmt = var_afmt.get().lower()
             br = var_bitrate.get()
             thumb = var_thumb.get()
+            embed_lyrics = var_lyrics.get()
             split = var_split.get()
             sb = var_sb.get()
             sb_prof = var_sb_prof.get().lower()
@@ -2355,12 +2887,12 @@ class YtCliGUI:
             settings["sponsorblock_profile"] = sb_prof
             save_settings(settings)
             dialog.destroy()
-            self.start_download(mode="audio", audio_format=fmt, bitrate=br, embed_thumb=thumb, split_chapters=split, trim_section=trim_spec, sponsorblock=sb, sponsorblock_profile=sb_prof)
+            self.start_download(mode="audio", audio_format=fmt, bitrate=br, embed_thumb=thumb, split_chapters=split, trim_section=trim_spec, sponsorblock=sb, sponsorblock_profile=sb_prof, embed_lyrics=embed_lyrics)
 
         btn = tk.Button(dialog, text=s["start_download"], command=confirm, bg=pal["btn_primary_bg"], fg=pal["btn_primary_fg"], font=("sans-serif", 9, "bold"), relief="flat", bd=0, padx=14, pady=5, cursor="hand2")
         btn.pack(pady=(4, 0))
 
-    def start_download(self, mode="video", quality="720", fps="30", audio_format="mp3", bitrate="320k", embed_thumb=True, split_chapters=False, trim_section="", sponsorblock=False, sponsorblock_profile="basic", override_items=None):
+    def start_download(self, mode="video", quality="720", fps="30", audio_format="mp3", bitrate="320k", embed_thumb=True, split_chapters=False, trim_section="", sponsorblock=False, sponsorblock_profile="basic", override_items=None, embed_lyrics=False):
         if override_items:
             dl_items = list(override_items)
         else:
@@ -2396,7 +2928,7 @@ class YtCliGUI:
 
         thread = threading.Thread(
             target=self._download_worker,
-            args=(dl_items, mode, quality, fps, audio_format, bitrate, embed_thumb, split_chapters, trim_section, sponsorblock, sponsorblock_profile),
+            args=(dl_items, mode, quality, fps, audio_format, bitrate, embed_thumb, split_chapters, trim_section, sponsorblock, sponsorblock_profile, embed_lyrics),
             daemon=True
         )
         thread.start()
@@ -2563,7 +3095,7 @@ class YtCliGUI:
             self.active_process = None
             shutil.rmtree(tmp_dir, ignore_errors=True)
 
-    def _download_worker(self, urls, mode, quality, fps, audio_format, bitrate, embed_thumb, split_chapters, trim_section, sponsorblock=False, sponsorblock_profile="basic"):
+    def _download_worker(self, urls, mode, quality, fps, audio_format, bitrate, embed_thumb, split_chapters, trim_section, sponsorblock=False, sponsorblock_profile="basic", embed_lyrics=False):
         ytdlp_cmd = get_binary_path("yt-dlp")
         ffmpeg_cmd = get_binary_path("ffmpeg")
         bin_dir = os.path.dirname(os.path.abspath(ffmpeg_cmd))
@@ -2751,6 +3283,9 @@ class YtCliGUI:
                         final_filepath = verified_files[-1]
                         if not item_title or item_title == url:
                             item_title = os.path.splitext(os.path.basename(final_filepath))[0]
+                        if mode == "audio" and embed_lyrics:
+                            for fp in verified_files:
+                                embed_lyrics_in_audio(fp, ffmpeg_cmd=ffmpeg_cmd)
                         item_status = "completed"
                     elif self._has_recent_download_file(dl_start_time):
                         item_status = "completed"
@@ -2989,9 +3524,187 @@ class YtCliGUI:
         if active:
             self.prog_bar.start(10)
 
+    def _on_window_unmap(self, event=None):
+        if not IS_WINDOWS or not self.minimize_to_tray or self._tray_active:
+            return
+        if event is not None and event.widget is not self.root:
+            return
+        try:
+            if self.root.state() == "iconic":
+                self.minimize_to_system_tray()
+        except Exception:
+            pass
+
+    def _tray_remove(self):
+        if not IS_WINDOWS or not self._tray_hwnd:
+            self._tray_active = False
+            return
+        try:
+            ctypes.windll.user32.PostMessageW(self._tray_hwnd, 0x0010, 0, 0)  # WM_CLOSE
+        except Exception:
+            pass
+        self._tray_active = False
+        self._tray_hwnd = None
+
+    def restore_from_tray(self):
+        self._tray_remove()
+        try:
+            self.root.deiconify()
+            self.root.state("normal")
+            self.root.lift()
+            self.root.focus_force()
+        except Exception:
+            pass
+
+    def minimize_to_system_tray(self):
+        if not IS_WINDOWS or self._tray_active:
+            return
+        self._tray_active = True
+        self.root.withdraw()
+        s = self.get_strings()
+        ico_path = ""
+        for cand in (
+            os.path.join(get_base_dir(), "app.ico"),
+            os.path.join(os.path.dirname(os.path.abspath(__file__)), "app.ico"),
+        ):
+            if os.path.isfile(cand):
+                ico_path = cand
+                break
+
+        def _tray_loop():
+            try:
+                from ctypes import wintypes
+
+                user32 = ctypes.windll.user32
+                shell32 = ctypes.windll.shell32
+                kernel32 = ctypes.windll.kernel32
+
+                WM_APP_TRAY = 0x8001
+                WM_COMMAND = 0x0111
+                WM_CLOSE = 0x0010
+                WM_DESTROY = 0x0002
+                WM_LBUTTONUP = 0x0202
+                WM_LBUTTONDBLCLK = 0x0203
+                WM_RBUTTONUP = 0x0205
+                NIM_ADD = 0x00000000
+                NIM_DELETE = 0x00000002
+                NIF_MESSAGE = 0x00000001
+                NIF_ICON = 0x00000002
+                NIF_TIP = 0x00000004
+                ID_RESTORE = 1001
+                ID_EXIT = 1002
+
+                class NOTIFYICONDATAW(ctypes.Structure):
+                    _fields_ = [
+                        ("cbSize", wintypes.DWORD),
+                        ("hWnd", wintypes.HWND),
+                        ("uID", wintypes.UINT),
+                        ("uFlags", wintypes.UINT),
+                        ("uCallbackMessage", wintypes.UINT),
+                        ("hIcon", wintypes.HICON),
+                        ("szTip", wintypes.WCHAR * 128),
+                        ("dwState", wintypes.DWORD),
+                        ("dwStateMask", wintypes.DWORD),
+                        ("szInfo", wintypes.WCHAR * 256),
+                        ("uTimeoutOrVersion", wintypes.UINT),
+                        ("szInfoTitle", wintypes.WCHAR * 64),
+                        ("dwInfoFlags", wintypes.DWORD),
+                    ]
+
+                WNDPROC = ctypes.WINFUNCTYPE(ctypes.c_longlong, wintypes.HWND, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM)
+
+                class WNDCLASSW(ctypes.Structure):
+                    _fields_ = [
+                        ("style", wintypes.UINT),
+                        ("lpfnWndProc", WNDPROC),
+                        ("cbClsExtra", ctypes.c_int),
+                        ("cbWndExtra", ctypes.c_int),
+                        ("hInstance", wintypes.HINSTANCE),
+                        ("hIcon", wintypes.HICON),
+                        ("hCursor", wintypes.HANDLE),
+                        ("hbrBackground", wintypes.HBRUSH),
+                        ("lpszMenuName", wintypes.LPCWSTR),
+                        ("lpszClassName", wintypes.LPCWSTR),
+                    ]
+
+                nid_ref = [None]
+
+                def wnd_proc(hwnd, msg, wparam, lparam):
+                    if msg == WM_APP_TRAY:
+                        if lparam in (WM_LBUTTONUP, WM_LBUTTONDBLCLK):
+                            self.root.after(0, self.restore_from_tray)
+                        elif lparam == WM_RBUTTONUP:
+                            hmenu = user32.CreatePopupMenu()
+                            user32.AppendMenuW(hmenu, 0x0000, ID_RESTORE, s["tray_restore"])
+                            user32.AppendMenuW(hmenu, 0x0000, ID_EXIT, s["tray_exit"])
+                            pt = wintypes.POINT()
+                            user32.GetCursorPos(ctypes.byref(pt))
+                            user32.SetForegroundWindow(hwnd)
+                            user32.TrackPopupMenu(hmenu, 0x0000, pt.x, pt.y, 0, hwnd, None)
+                            user32.DestroyMenu(hmenu)
+                        return 0
+                    if msg == WM_COMMAND:
+                        cmd_id = wparam & 0xFFFF
+                        if cmd_id == ID_RESTORE:
+                            self.root.after(0, self.restore_from_tray)
+                        elif cmd_id == ID_EXIT:
+                            self.root.after(0, self.on_close)
+                        return 0
+                    if msg == WM_CLOSE:
+                        if nid_ref[0] is not None:
+                            shell32.Shell_NotifyIconW(NIM_DELETE, ctypes.byref(nid_ref[0]))
+                            nid_ref[0] = None
+                        user32.DestroyWindow(hwnd)
+                        return 0
+                    if msg == WM_DESTROY:
+                        user32.PostQuitMessage(0)
+                        return 0
+                    return user32.DefWindowProcW(hwnd, msg, wparam, lparam)
+
+                proc_cb = WNDPROC(wnd_proc)
+                hinst = kernel32.GetModuleHandleW(None)
+                cls_name = f"YTCLITrayWnd_{id(self)}"
+                wc = WNDCLASSW()
+                wc.lpfnWndProc = proc_cb
+                wc.hInstance = hinst
+                wc.lpszClassName = cls_name
+                user32.RegisterClassW(ctypes.byref(wc))
+
+                hwnd = user32.CreateWindowExW(0, cls_name, "YT-CLI", 0, 0, 0, 0, 0, None, None, hinst, None)
+                self._tray_hwnd = hwnd
+
+                hicon = 0
+                if ico_path:
+                    hicon = user32.LoadImageW(None, ico_path, 1, 16, 16, 0x00000010)
+                if not hicon:
+                    hicon = user32.LoadIconW(None, 32512)  # IDI_APPLICATION
+
+                nid = NOTIFYICONDATAW()
+                nid.cbSize = ctypes.sizeof(NOTIFYICONDATAW)
+                nid.hWnd = hwnd
+                nid.uID = 1
+                nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP
+                nid.uCallbackMessage = WM_APP_TRAY
+                nid.hIcon = hicon
+                nid.szTip = "YT-CLI"
+                nid_ref[0] = nid
+                shell32.Shell_NotifyIconW(NIM_ADD, ctypes.byref(nid))
+
+                msg_struct = wintypes.MSG()
+                while user32.GetMessageW(ctypes.byref(msg_struct), None, 0, 0) > 0:
+                    user32.TranslateMessage(ctypes.byref(msg_struct))
+                    user32.DispatchMessageW(ctypes.byref(msg_struct))
+                user32.UnregisterClassW(cls_name, hinst)
+            except Exception:
+                self._tray_active = False
+
+        self._tray_thread = threading.Thread(target=_tray_loop, daemon=True)
+        self._tray_thread.start()
+
     def on_close(self):
         """Mata limpiamente todos los subprocesos al cerrar la ventana."""
         self.is_cancelled = True
+        self._tray_remove()
         terminate_process_tree(self.mpv_process)
         terminate_process_tree(self.active_process)
         terminate_process_tree(self.search_process)

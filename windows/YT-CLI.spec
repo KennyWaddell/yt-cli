@@ -4,7 +4,7 @@ a = Analysis(
     ["yt_cli_gui.py"],
     pathex=[],
     binaries=[],
-    datas=[("app.ico", ".")],
+    datas=[("app.ico", "."), ("../assets/mpv/lyrics_lrclib.lua", "mpv")],
     hiddenimports=[],
     hookspath=[],
     hooksconfig={},

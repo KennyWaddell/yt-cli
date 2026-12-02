@@ -52,6 +52,11 @@ echo -e "${C_YELLOW}[3/5] Instalando paquetes de idiomas en ~/.local/share/yt-cl
 LANG_INSTALL_DIR="${HOME}/.local/share/yt-cli/lang"
 mkdir -p "$LANG_INSTALL_DIR"
 cp "${PROJECT_DIR}/lang/"*.sh "$LANG_INSTALL_DIR/"
+if [ -f "${PROJECT_DIR}/assets/mpv/lyrics_lrclib.lua" ]; then
+    MPV_SCRIPT_DIR="${HOME}/.local/share/yt-cli/mpv"
+    mkdir -p "$MPV_SCRIPT_DIR"
+    cp "${PROJECT_DIR}/assets/mpv/lyrics_lrclib.lua" "${MPV_SCRIPT_DIR}/lyrics_lrclib.lua"
+fi
 echo -e "${C_GREEN}✔ Idiomas instalados (Español / English).${C_RESET}\n"
 
 # 4. Instalación de iconos y acceso directo

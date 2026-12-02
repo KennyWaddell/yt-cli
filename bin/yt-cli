@@ -84,6 +84,7 @@ mkdir -p "$CONFIG_DIR" 2>/dev/null || true
 # Plantilla y lectura de opciones avanzadas para power-users
 EXTRA_YTDL_ARGS=()
 FILTER_ARGS=()
+PLAY_ITEM_TITLES=()
 
 ensure_config_file() {
     mkdir -p "$CONFIG_DIR" 2>/dev/null || true
@@ -115,6 +116,11 @@ ensure_config_file() {
 
 # Default search result limit (1-200)
 # SEARCH_LIMIT=25
+
+# MPV playback options
+# NORMALIZE_AUDIO=false
+# PIP_MODE=false
+# LYRICS_MODE=auto   # auto (Solo Audio) | always | off
 EOF
     fi
 }
@@ -126,8 +132,24 @@ SPONSORBLOCK_MARK="false"
 SEARCH_LIMIT="25"
 DURATION_FILTER_EXPR=""
 DURATION_FILTER_LABEL=""
+NORMALIZE_AUDIO="false"
+PIP_MODE="false"
+RECORD_STREAM="false"
+LYRICS_MODE="auto"
 
 if [ -f "$CONFIG_FILE" ]; then
+    if grep -Eq '^[[:space:]]*LYRICS_MODE=' "$CONFIG_FILE" 2>/dev/null; then
+        cfg_lyrics=$(grep -E '^[[:space:]]*LYRICS_MODE=' "$CONFIG_FILE" 2>/dev/null | cut -d'=' -f2 | tr -d '"'\'' ' || true)
+        case "${cfg_lyrics,,}" in
+            auto|always|off) LYRICS_MODE="${cfg_lyrics,,}" ;;
+        esac
+    fi
+    if grep -Eq '^[[:space:]]*NORMALIZE_AUDIO=(true|1)' "$CONFIG_FILE" 2>/dev/null; then
+        NORMALIZE_AUDIO="true"
+    fi
+    if grep -Eq '^[[:space:]]*PIP_MODE=(true|1)' "$CONFIG_FILE" 2>/dev/null; then
+        PIP_MODE="true"
+    fi
     if grep -Eq '^[[:space:]]*SEARCH_LIMIT=' "$CONFIG_FILE" 2>/dev/null; then
         cfg_limit=$(grep -E '^[[:space:]]*SEARCH_LIMIT=' "$CONFIG_FILE" 2>/dev/null | cut -d'=' -f2 | tr -d '"'\'' ' || true)
         if [[ "$cfg_limit" =~ ^[0-9]+$ ]] && [ "$cfg_limit" -ge 1 ] && [ "$cfg_limit" -le 200 ]; then
@@ -298,6 +320,15 @@ elif [ -d "${HOME}/.local/share/yt-cli/lang" ]; then
     LANG_DIR="${HOME}/.local/share/yt-cli/lang"
 elif [ -d "/usr/share/yt-cli/lang" ]; then
     LANG_DIR="/usr/share/yt-cli/lang"
+fi
+
+LYRICS_LUA=""
+if [ -f "${SCRIPT_DIR}/assets/mpv/lyrics_lrclib.lua" ]; then
+    LYRICS_LUA="${SCRIPT_DIR}/assets/mpv/lyrics_lrclib.lua"
+elif [ -f "${HOME}/.local/share/yt-cli/mpv/lyrics_lrclib.lua" ]; then
+    LYRICS_LUA="${HOME}/.local/share/yt-cli/mpv/lyrics_lrclib.lua"
+elif [ -f "/usr/share/yt-cli/mpv/lyrics_lrclib.lua" ]; then
+    LYRICS_LUA="/usr/share/yt-cli/mpv/lyrics_lrclib.lua"
 fi
 
 detect_default_lang() {
@@ -511,7 +542,16 @@ EOF
         clean_title=$(echo "$selection" | awk -F'\t' '{print $1}' | sed -E 's/ \[[0-9]{2}\/[0-9]{2}\/[0-9]{4} [0-9]{2}:[0-9]{2}\]$//')
 
         local url="$id"
-        if [[ ! "$id" =~ ^https?:// ]]; then
+        if [[ "$clean_title" == *"- LIVE]"* ]] || [[ "$id" =~ ^(rtmp|rtsp|udp|rtp):// ]] || [[ "${id,,}" == *".m3u8"* ]]; then
+            record_history "$clean_title" "$id"
+            play_iptv_streams "$id"
+            continue
+        fi
+        if is_spotify_url "$id"; then
+            open_spotify_url "$id"
+            continue
+        fi
+        if [[ ! "$id" =~ ^https?:// ]] && [[ "$id" != ytsearch* ]]; then
             url="https://www.youtube.com/watch?v=${id}"
         fi
 
@@ -784,7 +824,7 @@ play_videos() {
 
     local MPV_ARGS=(
         "--script-opts=ytdl_hook-ytdl_path=${BIN_YTDLP}"
-        "--msg-level=all=no,statusline=status"
+        "--msg-level=all=error,ytdl_hook=warn,statusline=status"
         "--save-position-on-quit"
         "--watch-later-options=start"
         "--ytdl-raw-options-append=extractor-args=youtube:lang=${CURRENT_LANG}"
@@ -853,15 +893,94 @@ play_videos() {
         fi
     fi
 
-    # Formatear URLs con prefijo ytdl://
+    if [ "$NORMALIZE_AUDIO" = "true" ]; then
+        MPV_ARGS+=("--af=dynaudnorm")
+    fi
+    if [ "$PIP_MODE" = "true" ]; then
+        MPV_ARGS+=("--ontop" "--autofit=480x270")
+    fi
+    if [ -n "$LYRICS_LUA" ] && [ -f "$LYRICS_LUA" ]; then
+        if [ "$LYRICS_MODE" = "always" ] || { [ "$LYRICS_MODE" = "auto" ] && [ "$quality" = "audio" ]; }; then
+            MPV_ARGS+=("--script=${LYRICS_LUA}")
+        fi
+    fi
+    if [ "$RECORD_STREAM" = "true" ]; then
+        mkdir -p "$DEFAULT_DIR_VIDEOS"
+        local rec_file="${DEFAULT_DIR_VIDEOS}/stream_$(date +%Y%m%d_%H%M%S).ts"
+        MPV_ARGS+=("--stream-record=${rec_file}")
+        echo -e "${C_YELLOW}● ${MSG_MPV_REC_ACTIVE:-Grabando stream en:} ${C_BOLD}${rec_file}${C_RESET}"
+    fi
+
+    # Formatear URLs con prefijo ytdl:// (expandiendo playlists en .m3u temporal con títulos reales)
     local formatted_urls=()
+    local tmp_playlists=()
     for t in "${targets[@]}"; do
         if [[ "$t" =~ ^https?:// ]]; then
+            if [[ "$t" == *"list="* || "$t" == *"/playlist"* ]]; then
+                echo -ne "${C_YELLOW}${MSG_PLAYLIST_FAST_EXPAND:-Extrayendo lista rápida de reproducción...}${C_RESET} \r"
+                local expanded=""
+                expanded=$("$BIN_YTDLP" \
+                    ${COOKIE_YTDL_ARGS[@]+"${COOKIE_YTDL_ARGS[@]}"} \
+                    --flat-playlist --skip-download --no-warnings \
+                    --print "%(title)s	%(webpage_url)s" "$t" 2>/dev/null) || true
+                echo -ne "\033[2K\r"
+                if [ -n "$expanded" ]; then
+                    local tmp_m3u
+                    tmp_m3u=$(mktemp /tmp/ytcli_pl_XXXXXX.m3u)
+                    printf '#EXTM3U\n' > "$tmp_m3u"
+                    while IFS=$'\t' read -r item_title item_url; do
+                        if [ -n "$item_url" ]; then
+                            item_title="${item_title//$'\r'/}"
+                            printf '#EXTINF:-1,%s\n%s\n' "${item_title:-$item_url}" "ytdl://${item_url}" >> "$tmp_m3u"
+                        fi
+                    done <<< "$expanded"
+                    tmp_playlists+=("$tmp_m3u")
+                    formatted_urls+=("$tmp_m3u")
+                    continue
+                fi
+            fi
             formatted_urls+=("ytdl://${t}")
+        elif [[ "$t" == ytsearch* ]]; then
+            local resolved_url=""
+            resolved_url=$(python3 - "$t" << 'EOF' 2>/dev/null
+import re, sys, urllib.parse, urllib.request
+q = re.sub(r"^ytsearch\d*:", "", sys.argv[1]).strip()
+if q:
+    url = "https://www.youtube.com/results?search_query=" + urllib.parse.quote_plus(q)
+    try:
+        html = urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"}), timeout=6).read().decode("utf-8", errors="ignore")
+        m = re.search(r'"videoId":"([A-Za-z0-9_-]{11})"', html)
+        if m:
+            print(f"https://www.youtube.com/watch?v={m.group(1)}")
+    except Exception:
+        pass
+EOF
+) || true
+            if [ -n "$resolved_url" ]; then
+                formatted_urls+=("ytdl://${resolved_url}")
+            else
+                formatted_urls+=("ytdl://${t}")
+            fi
         else
             formatted_urls+=("$t")
         fi
     done
+
+    if [ "${#formatted_urls[@]}" -gt 1 ] && [ "${#tmp_playlists[@]}" -eq 0 ] && [ "${#PLAY_ITEM_TITLES[@]}" -eq "${#formatted_urls[@]}" ]; then
+        local multi_m3u
+        multi_m3u=$(mktemp /tmp/ytcli_pl_XXXXXX.m3u)
+        printf '#EXTM3U\n' > "$multi_m3u"
+        local i=0
+        for item_u in "${formatted_urls[@]}"; do
+            local item_t="${PLAY_ITEM_TITLES[$i]:-$item_u}"
+            item_t="${item_t//$'\r'/}"
+            printf '#EXTINF:-1,%s\n%s\n' "$item_t" "$item_u" >> "$multi_m3u"
+            i=$((i + 1))
+        done
+        tmp_playlists+=("$multi_m3u")
+        formatted_urls=("$multi_m3u")
+    fi
+    PLAY_ITEM_TITLES=()
 
     if [ "$quality" = "audio" ]; then
         echo -e "${C_GRAY}${MSG_MPV_AUDIO_TIPS}${C_RESET}\n"
@@ -873,6 +992,9 @@ play_videos() {
     fi
 
     "$BIN_MPV" "${MPV_ARGS[@]}" "${formatted_urls[@]}" || true
+    for tmp_m3u in "${tmp_playlists[@]+"${tmp_playlists[@]}"}"; do
+        [ -n "$tmp_m3u" ] && rm -f "$tmp_m3u"
+    done
     echo ""
 }
 
@@ -992,6 +1114,22 @@ download_music() {
         EXTRA_ARGS+=("--embed-thumbnail")
     fi
 
+    echo -ne "${C_CYAN}${MSG_DL_EMBED_LYRICS_PROMPT:-¿Incrustar letra en metadatos (LRCLIB)? [s/N | 0 para volver]: }${C_RESET}"
+    local user_lyrics=""
+    if [ -t 0 ]; then read -r user_lyrics || user_lyrics="n"; else read -r user_lyrics </dev/tty || user_lyrics="n"; fi
+    if [[ "$user_lyrics" =~ ^(0|[qQ]|cancel|cancelar|volver|atras)$ ]]; then
+        return
+    fi
+    echo ""
+
+    local embed_lyrics="false"
+    local lyrics_list_file=""
+    if [[ "$user_lyrics" =~ ^[sSyY]$ ]]; then
+        embed_lyrics="true"
+        lyrics_list_file=$(mktemp /tmp/ytcli_music_XXXXXX.txt)
+        EXTRA_ARGS+=("--print-to-file" "after_move:%(uploader)s	%(duration)s	%(filepath)s" "$lyrics_list_file")
+    fi
+
     local AUDIO_YTDL_FLAGS=("--extract-audio" "--audio-format" "$audio_fmt")
     if [ "$audio_fmt" = "mp3" ]; then
         AUDIO_YTDL_FLAGS+=("--audio-quality" "${bitrate}k")
@@ -1025,6 +1163,143 @@ download_music() {
             has_error=1
         fi
     done
+
+    if [ "$embed_lyrics" = "true" ] && [ -s "$lyrics_list_file" ]; then
+        echo -e "\n${C_CYAN}${MSG_DL_EMBEDDING_LYRICS:-Buscando e incrustando letras (LRCLIB)...}${C_RESET}"
+        python3 - "$lyrics_list_file" << 'EOF' || true
+import json
+import os
+import re
+import subprocess
+import sys
+import urllib.parse
+import urllib.request
+
+list_file = sys.argv[1]
+UA = "YT-CLI/1.8 (https://github.com/KennyWaddell/yt-cli)"
+TAG_RE = re.compile(
+    r"(\([^)]*(official|lyric|letra|video|audio|remaster|hd|4k|sub|feat\.?|ft\.?)[^)]*\)"
+    r"|\[[^\]]*(official|lyric|letra|video|audio|remaster|hd|4k|sub|feat\.?|ft\.?)[^\]]*\])",
+    re.IGNORECASE,
+)
+LRC_TS_RE = re.compile(r"\[[0-9]{1,2}:[0-9]{2}(?:[.:][0-9]{1,3})?\]")
+
+def clean_title(raw):
+    s = re.sub(r"\s+(?:\||//)\s+.*$", "", raw)
+    s = TAG_RE.sub("", s)
+    return re.sub(r"\s+", " ", s).strip()
+
+def clean_artist(raw):
+    return re.sub(r"\s*-\s*Topic$", "", raw or "", flags=re.IGNORECASE).strip()
+
+def words_match(haystack, needle):
+    hl = (haystack or "").lower()
+    words = [w for w in re.findall(r"[^\W_]{3,}", (needle or "").lower())]
+    if not words:
+        return True
+    return all(w in hl for w in words)
+
+def item_matches(item, expected_title, expected_artist, expected_dur):
+    if not isinstance(item, dict):
+        return False
+    if expected_dur and isinstance(item.get("duration"), (int, float)):
+        if abs(float(item["duration"]) - float(expected_dur)) > 15:
+            return False
+    cand = f"{item.get('artistName', '')} {item.get('trackName', '')}"
+    if not words_match(cand, expected_title):
+        return False
+    if expected_artist and not words_match(cand, expected_artist):
+        return False
+    return True
+
+def extract_text(item):
+    plain = (item.get("plainLyrics") or "").strip()
+    synced = (item.get("syncedLyrics") or "").strip()
+    if not plain and synced:
+        plain = LRC_TS_RE.sub("", synced).strip()
+    return plain, synced
+
+def fetch_lyrics(title, artist_hint="", dur_hint=None):
+    cleaned = clean_title(title)
+    if len(cleaned) < 3:
+        return "", ""
+    if " - " in cleaned:
+        artist, track = cleaned.split(" - ", 1)
+        artist, track = artist.strip(), track.strip()
+    else:
+        artist, track = clean_artist(artist_hint), cleaned
+
+    urls = []
+    if artist and track:
+        u = (
+            "https://lrclib.net/api/get?artist_name="
+            + urllib.parse.quote(artist)
+            + "&track_name="
+            + urllib.parse.quote(track)
+        )
+        if dur_hint:
+            u += f"&duration={int(round(dur_hint))}"
+        urls.append((u, False))
+    q = f"{artist} {track}".strip() if artist else cleaned
+    urls.append(("https://lrclib.net/api/search?q=" + urllib.parse.quote(q), True))
+
+    for url, is_search in urls:
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": UA})
+            with urllib.request.urlopen(req, timeout=6) as resp:
+                data = json.loads(resp.read().decode("utf-8", errors="ignore"))
+            items = data if isinstance(data, list) else [data]
+            for item in items:
+                if is_search and not item_matches(item, track, artist, dur_hint):
+                    continue
+                if not is_search and dur_hint and isinstance(item.get("duration"), (int, float)):
+                    if abs(float(item["duration"]) - float(dur_hint)) > 15:
+                        continue
+                plain, synced = extract_text(item)
+                if plain or synced:
+                    return plain, synced
+        except Exception:
+            continue
+    return "", ""
+
+with open(list_file, "r", encoding="utf-8", errors="ignore") as f:
+    rows = [line.rstrip("\r\n") for line in f if line.strip()]
+
+embedded_cnt = 0
+for row in rows:
+    parts = row.split("\t")
+    if len(parts) >= 3:
+        uploader, dur_raw, p = parts[0], parts[1], parts[2]
+        try:
+            dur_val = float(dur_raw) if dur_raw and dur_raw != "NA" else None
+        except ValueError:
+            dur_val = None
+    else:
+        uploader, dur_val, p = "", None, row
+    if not os.path.isfile(p):
+        continue
+    title = os.path.splitext(os.path.basename(p))[0]
+    lyrics, synced_lrc = fetch_lyrics(title, artist_hint=uploader, dur_hint=dur_val)
+    if not lyrics and not synced_lrc:
+        continue
+    if lyrics:
+        ext = os.path.splitext(p)[1].lower()
+        tmp_out = p + ".ytcli_tmp" + ext
+        cmd = ["ffmpeg", "-y", "-v", "error", "-i", p, "-map", "0", "-c", "copy"]
+        if ext == ".mp3":
+            cmd += ["-id3v2_version", "3"]
+        cmd += ["-metadata", f"lyrics={lyrics}", tmp_out]
+        res = subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        if res.returncode == 0 and os.path.isfile(tmp_out) and os.path.getsize(tmp_out) > 0:
+            os.replace(tmp_out, p)
+            embedded_cnt += 1
+        elif os.path.exists(tmp_out):
+            os.remove(tmp_out)
+
+print(f"  ✔ {embedded_cnt}/{len(rows)}")
+EOF
+    fi
+    [ -n "$lyrics_list_file" ] && rm -f "$lyrics_list_file"
 
     if [ "$has_error" -eq 0 ]; then
         echo -e "\n${C_GREEN}${MSG_DL_ALL_COMPLETE}${C_RESET}"
@@ -1454,10 +1729,12 @@ search_and_play() {
 
         # Extraer URLs de los elementos seleccionados
         local selected_urls=()
+        PLAY_ITEM_TITLES=()
         local selected_count=0
         while IFS=$'\t' read -r title id; do
             if [ -n "$id" ]; then
                 selected_urls+=("https://www.youtube.com/watch?v=${id}")
+                PLAY_ITEM_TITLES+=("$title")
                 record_history "$title" "$id"
                 selected_count=$((selected_count + 1))
             fi
@@ -1494,9 +1771,314 @@ search_and_play() {
     done
 }
 
+# 9b. Reproductor IPTV / M3U / M3U8 (BYOP: solo listas o enlaces del usuario)
+is_m3u_source() {
+    local src="${1:-}"
+    local low="${src,,}"
+    if [[ "$low" =~ ^https?://[^[:space:]]+\.m3u8?([?#].*)?$ ]]; then
+        return 0
+    fi
+    if [ -f "$src" ] && [[ "$low" =~ \.m3u8?$ ]]; then
+        return 0
+    fi
+    return 1
+}
+
+play_iptv_streams() {
+    local streams=("$@")
+    [ ${#streams[@]} -eq 0 ] && return 0
+
+    local MPV_ARGS=(
+        "--msg-level=all=error,statusline=status"
+        "--hwdec=auto-safe"
+        "--vo=gpu"
+        "--stream-lavf-o=reconnect=1,reconnect_streamed=1,reconnect_delay_max=5"
+    )
+    [ "$NORMALIZE_AUDIO" = "true" ] && MPV_ARGS+=("--af=dynaudnorm")
+    [ "$PIP_MODE" = "true" ] && MPV_ARGS+=("--ontop" "--autofit=480x270")
+    if [ "$RECORD_STREAM" = "true" ]; then
+        mkdir -p "$DEFAULT_DIR_VIDEOS"
+        local rec_file="${DEFAULT_DIR_VIDEOS}/iptv_$(date +%Y%m%d_%H%M%S).ts"
+        MPV_ARGS+=("--stream-record=${rec_file}")
+        echo -e "${C_YELLOW}● ${MSG_MPV_REC_ACTIVE:-Grabando stream en:} ${C_BOLD}${rec_file}${C_RESET}"
+    fi
+
+    echo -e "${C_CYAN}${MSG_IPTV_PLAYING:-Abriendo stream IPTV en MPV (d = desentrelazar | PgUp/PgDn = cambiar canal | q = salir)...}${C_RESET}\n"
+    "$BIN_MPV" "${MPV_ARGS[@]}" "${streams[@]}" || true
+    echo ""
+}
+
+open_iptv_playlist() {
+    local src="${1:-}"
+    local last_iptv_file="${CONFIG_DIR}/last_iptv"
+    local saved_last=""
+    [ -f "$last_iptv_file" ] && saved_last=$(head -n 1 "$last_iptv_file" 2>/dev/null || true)
+
+    if [ -z "$src" ]; then
+        if [ -n "$saved_last" ]; then
+            echo -e "${C_GRAY}${MSG_IPTV_LAST:-Última lista:} ${C_CYAN}${saved_last}${C_RESET}"
+            echo -ne "${C_CYAN}${MSG_IPTV_PROMPT_LAST:-Pega nueva URL/.m3u, [Enter] para abrir la última o [0] para volver: }${C_RESET}"
+        else
+            echo -ne "${C_CYAN}${MSG_IPTV_PROMPT:-Pega URL .m3u/.m3u8, ruta local o [0] para volver: }${C_RESET}"
+        fi
+        if [ -t 0 ]; then read -r src || src=""; else read -r src </dev/tty || src=""; fi
+        src="${src#\"}"
+        src="${src%\"}"
+        src="${src#\'}"
+        src="${src%\'}"
+        if [[ "$src" =~ ^(0|[qQ]|cancel|cancelar|volver|atras)$ ]]; then
+            return 0
+        fi
+        [ -z "$src" ] && src="$saved_last"
+        [ -z "$src" ] && return 0
+    fi
+
+    echo -ne "${C_YELLOW}${MSG_IPTV_LOADING:-Cargando lista IPTV / M3U...}${C_RESET} \r"
+    local parsed_channels=""
+    parsed_channels=$(python3 - "$src" << 'EOF' 2>/dev/null
+import os
+import re
+import sys
+import urllib.request
+
+src = sys.argv[1].strip()
+ALLOWED_SCHEMES = ("http://", "https://", "rtmp://", "rtsp://", "udp://", "rtp://")
+
+try:
+    if src.lower().startswith(("http://", "https://")):
+        req = urllib.request.Request(src, headers={"User-Agent": "YT-CLI/1.8"})
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            content = resp.read(5 * 1024 * 1024).decode("utf-8", errors="ignore")
+    elif os.path.isfile(src):
+        with open(src, "r", encoding="utf-8", errors="ignore") as f:
+            content = f.read(5 * 1024 * 1024)
+    else:
+        sys.exit(0)
+except Exception:
+    sys.exit(0)
+
+# Master HLS (.m3u8 with #EXT-X-STREAM-INF) -> treat as single direct stream
+if "#EXT-X-STREAM-INF" in content and "#EXTINF:" not in content:
+    sys.exit(0)
+
+grp_re = re.compile(r'group-title="([^"]*)"', re.IGNORECASE)
+cur_title = ""
+cur_group = "IPTV"
+for raw_line in content.splitlines():
+    line = raw_line.strip()
+    if not line:
+        continue
+    if line.startswith("#EXTINF"):
+        m_grp = grp_re.search(line)
+        cur_group = (m_grp.group(1).strip() if m_grp and m_grp.group(1).strip() else "IPTV")
+        cur_title = line.rsplit(",", 1)[-1].strip() if "," in line else "Canal"
+        cur_title = cur_title.replace("\t", " ")
+        cur_group = cur_group.replace("\t", " ")
+    elif line.startswith("#"):
+        continue
+    else:
+        low = line.lower()
+        if low.startswith(ALLOWED_SCHEMES):
+            t = cur_title or os.path.basename(line.split("?")[0]) or "Stream"
+            print(f"{t} [{cur_group} - LIVE]\t{line}")
+        cur_title = ""
+        cur_group = "IPTV"
+EOF
+) || true
+    echo -ne "\033[2K\r"
+
+    if [ -z "$parsed_channels" ]; then
+        if [[ "${src,,}" =~ \.m3u8([?#].*)?$ ]] || [ -f "$src" ]; then
+            printf '%s\n' "$src" > "$last_iptv_file" 2>/dev/null || true
+            record_history "IPTV: ${src} [IPTV - LIVE]" "$src"
+            play_iptv_streams "$src"
+            return 0
+        fi
+        echo -e "${C_RED}${MSG_IPTV_EMPTY:-No se encontraron canales válidos en la lista M3U.}${C_RESET}"
+        return 0
+    fi
+
+    printf '%s\n' "$src" > "$last_iptv_file" 2>/dev/null || true
+
+    while true; do
+        local raw_sel=""
+        raw_sel=$(echo "$parsed_channels" | "$BIN_FZF" \
+            --delimiter='\t' \
+            --with-nth=1 \
+            --multi \
+            --prompt="${MSG_IPTV_FZF_PROMPT:-▶ Selecciona canal(es) IPTV > }" \
+            --header="${MSG_IPTV_FZF_HEADER:-[Enter] Ver | [Tab] Varios canales | [ESC] Volver}" \
+            --height=70% \
+            --reverse \
+            --border \
+            --info=inline) || true
+
+        if [ -z "$raw_sel" ]; then
+            break
+        fi
+
+        local chosen_urls=()
+        while IFS=$'\t' read -r _label stream_url; do
+            if [ -n "$stream_url" ]; then
+                chosen_urls+=("$stream_url")
+                record_history "$_label" "$stream_url"
+            fi
+        done <<< "$raw_sel"
+
+        if [ ${#chosen_urls[@]} -gt 0 ]; then
+            play_iptv_streams "${chosen_urls[@]}"
+        fi
+    done
+}
+
+# 9c. Reproductor de playlists públicas de Spotify (vía YouTube, sin spotdl)
+is_spotify_url() {
+    local src="${1:-}"
+    [[ "${src,,}" =~ ^https?://open\.spotify\.com/(intl-[a-z-]+/)?(playlist|album|track)/[a-z0-9]+([?#].*)?$ ]] || \
+    [[ "${src,,}" =~ ^spotify:(playlist|album|track):[a-z0-9]+$ ]]
+}
+
+open_spotify_url() {
+    local src="${1:-}"
+    [ -z "$src" ] && return 0
+    echo -ne "${C_YELLOW}${MSG_SPOTIFY_LOADING:-Cargando pistas públicas de Spotify...}${C_RESET} \r"
+    local parsed_tracks=""
+    parsed_tracks=$(python3 - "$src" << 'EOF' 2>/dev/null
+import json
+import re
+import sys
+import urllib.request
+
+src = sys.argv[1].strip()
+m = re.match(
+    r"^(?:https?://open\.spotify\.com/(?:intl-[a-z-]+/)?(playlist|album|track)/([A-Za-z0-9]+)(?:[?#].*)?|spotify:(playlist|album|track):([A-Za-z0-9]+))$",
+    src,
+    re.IGNORECASE,
+)
+if not m:
+    sys.exit(0)
+kind = (m.group(1) or m.group(3)).lower()
+sid = m.group(2) or m.group(4)
+url = f"https://open.spotify.com/embed/{kind}/{sid}"
+try:
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    html = urllib.request.urlopen(req, timeout=10).read().decode("utf-8", errors="ignore")
+    nm = re.search(r'<script[^>]+id="__NEXT_DATA__"[^>]*>(.*?)</script>', html, re.S | re.I)
+    if not nm:
+        sys.exit(0)
+    data = json.loads(nm.group(1))
+    ent = data.get("props", {}).get("pageProps", {}).get("state", {}).get("data", {}).get("entity", {})
+except Exception:
+    sys.exit(0)
+
+def fmt_ms(ms):
+    try:
+        total = max(0, int(round(float(ms) / 1000.0)))
+    except Exception:
+        return "--:--"
+    if total <= 0:
+        return "--:--"
+    h, rem = divmod(total, 3600)
+    mi, sc = divmod(rem, 60)
+    return f"{h}:{mi:02d}:{sc:02d}" if h else f"{mi}:{sc:02d}"
+
+tracks = ent.get("trackList") or []
+sp_name = str(ent.get("name") or "").strip().replace("\t", " ")
+if sp_name:
+    print(f"__SPOTIFY_NAME__\t{sp_name}")
+if tracks:
+    for tr in tracks:
+        if not isinstance(tr, dict):
+            continue
+        t = (tr.get("title") or "").strip().replace("\t", " ")
+        a = (tr.get("subtitle") or "").strip().replace("\t", " ")
+        if not t:
+            continue
+        q = f"{a} - {t}" if a else t
+        dur = fmt_ms(tr.get("duration"))
+        print(f"{t} [{dur} - {a or 'Spotify'}]\tytsearch1:{q}")
+elif ent.get("name"):
+    t = str(ent.get("name") or "").strip().replace("\t", " ")
+    artists = [x.get("name", "").strip() for x in (ent.get("artists") or []) if isinstance(x, dict) and x.get("name")]
+    a = ", ".join(artists).replace("\t", " ")
+    q = f"{a} - {t}" if a else t
+    dur = fmt_ms(ent.get("duration"))
+    print(f"{t} [{dur} - {a or 'Spotify'}]\tytsearch1:{q}")
+EOF
+) || true
+    echo -ne "\033[2K\r"
+
+    if [ -z "$parsed_tracks" ]; then
+        echo -e "${C_RED}${MSG_SPOTIFY_EMPTY:-No se pudieron leer pistas públicas desde ese enlace de Spotify.}${C_RESET}"
+        return 0
+    fi
+
+    local sp_title="Spotify Playlist"
+    local first_line=""
+    first_line=$(echo "$parsed_tracks" | head -n 1)
+    if [[ "$first_line" == __SPOTIFY_NAME__* ]]; then
+        sp_title=$(echo "$first_line" | awk -F'\t' '{print $2}')
+        parsed_tracks=$(echo "$parsed_tracks" | tail -n +2)
+    fi
+    if [ -z "$parsed_tracks" ]; then
+        echo -e "${C_RED}${MSG_SPOTIFY_EMPTY:-No se pudieron leer pistas públicas desde ese enlace de Spotify.}${C_RESET}"
+        return 0
+    fi
+
+    record_history "Spotify: ${sp_title}" "$src"
+
+    while true; do
+        local raw_sel=""
+        raw_sel=$(echo "$parsed_tracks" | "$BIN_FZF" \
+            --delimiter='\t' \
+            --with-nth=1 \
+            --multi \
+            --prompt="${MSG_FZF_PROMPT:-▶ Selecciona pista(s) > }" \
+            --header="${MSG_FZF_HEADER:-[Enter] Ver | [Tab] Marcar varios | [ESC] Salir | [Flechas] Navegar}" \
+            --height=70% \
+            --reverse \
+            --border \
+            --info=inline) || true
+
+        [ -z "$raw_sel" ] && break
+
+        local selected_urls=()
+        PLAY_ITEM_TITLES=()
+        while IFS=$'\t' read -r _label ref_url; do
+            if [ -n "$ref_url" ]; then
+                selected_urls+=("$ref_url")
+                PLAY_ITEM_TITLES+=("$_label")
+                record_history "$_label" "$ref_url"
+            fi
+        done <<< "$raw_sel"
+
+        [ ${#selected_urls[@]} -eq 0 ] && break
+
+        choose_action "${#selected_urls[@]}"
+        case "$SELECTED_ACTION" in
+            play_720)        play_videos "720" "${selected_urls[@]}" ;;
+            play_1080)       play_videos "1080" "${selected_urls[@]}" ;;
+            play_480)        play_videos "480" "${selected_urls[@]}" ;;
+            play_audio)      play_videos "audio" "${selected_urls[@]}" ;;
+            down_720)        download_videos "720" "${selected_urls[@]}" ;;
+            down_1080)       download_videos "1080" "${selected_urls[@]}" ;;
+            down_mp3)        download_music "${selected_urls[@]}" ;;
+            down_chapters)   download_chapters "${selected_urls[@]}" ;;
+            down_section)    download_section "" "" "" "${selected_urls[@]}" ;;
+            down_transcript) download_transcript "${selected_urls[@]}" ;;
+            back)            continue ;;
+            cancel)          break ;;
+        esac
+    done
+}
+
 # Guardar enlace directo/playlist en historial y mostrar menú de acciones
 handle_direct_url() {
     local target_url="$1"
+    if is_spotify_url "$target_url"; then
+        open_spotify_url "$target_url"
+        return
+    fi
     local label="URL: ${target_url}"
     if [[ "$target_url" == *"list="* ]]; then
         label="Playlist: ${target_url}"
@@ -1528,7 +2110,7 @@ show_banner() {
     echo -e "${C_CYAN}    ╚██╔╝     ██║  ╚════╝██║     ██║     ██║${C_RESET}"
     echo -e "${C_CYAN}     ██║      ██║        ╚██████╗███████╗██║${C_RESET}"
     echo -e "${C_GRAY}  ────────────────────────────────────────────────────────────${C_RESET}"
-    echo -e "  ${C_BOLD}${MSG_BANNER_CREDITS:-YT-CLI v1.7 • Creado por Kenny Waddell (@KennyWaddell)}${C_RESET}"
+    echo -e "  ${C_BOLD}${MSG_BANNER_CREDITS:-YT-CLI v1.8 • Creado por Kenny Waddell (@KennyWaddell)}${C_RESET}"
     echo -e "  ${C_GRAY}${MSG_BANNER_SUBTITLE:-Cliente Multimedia: YouTube, TikTok, X, Reels y +1000 sitios}${C_RESET}"
     echo -e "  ${C_GRAY}${MSG_BANNER_FEATURES:-Aceleración HWDEC Auto • Cola FZF • Descargas MP4/MP3}${C_RESET}"
     echo -e "${C_GRAY}  ────────────────────────────────────────────────────────────${C_RESET}"
@@ -1536,7 +2118,13 @@ show_banner() {
     echo -e "  ${C_YELLOW}${MSG_BANNER_CMD_1:-Comandos:  [:help] Ayuda     [:h] Historial    [:c] Cookies}${C_RESET}"
     echo -e "  ${C_YELLOW}${MSG_BANNER_CMD_2:-           [:u] Actualizar   [:lang] Idioma    [:about] Créditos [q] Salir}${C_RESET}"
     local dur_disp="${DURATION_FILTER_LABEL:-${MSG_FILTER_NONE:-Todas}}"
-    echo -e "  ${C_GRAY}${MSG_BANNER_FILTERS:-Filtros:}   ${MSG_LIMIT_LABEL:-Resultados:} ${C_CYAN}${SEARCH_LIMIT}${C_GRAY} ([:limit])  •  ${MSG_DUR_LABEL:-Duración:} ${C_CYAN}${dur_disp}${C_GRAY} ([:dur])${C_RESET}"
+    local mpv_flags=""
+    [ "$NORMALIZE_AUDIO" = "true" ] && mpv_flags+=" | Norm"
+    [ "$PIP_MODE" = "true" ] && mpv_flags+=" | PiP"
+    [ "$RECORD_STREAM" = "true" ] && mpv_flags+=" | REC"
+    [ "$LYRICS_MODE" = "always" ] && mpv_flags+=" | Lyrics:ON"
+    [ "$LYRICS_MODE" = "off" ] && mpv_flags+=" | Lyrics:OFF"
+    echo -e "  ${C_GRAY}${MSG_BANNER_FILTERS:-Filtros:}   ${MSG_LIMIT_LABEL:-Resultados:} ${C_CYAN}${SEARCH_LIMIT}${C_GRAY} ([:limit])  •  ${MSG_DUR_LABEL:-Duración:} ${C_CYAN}${dur_disp}${C_GRAY} ([:dur])${C_GREEN}${mpv_flags}${C_RESET}"
     echo -e "${C_GRAY}  ────────────────────────────────────────────────────────────${C_RESET}\n"
 }
 
@@ -1560,6 +2148,11 @@ show_interactive_help() {
     echo -e "    ${C_GREEN}:c${C_RESET}                            ${MSG_HELP_CMD_COOKIE}"
     echo -e "    ${C_GREEN}:limit [1-200]${C_RESET}                ${MSG_HELP_CMD_LIMIT:-Ajustar cantidad de resultados (ej: :limit 50, :limit 100)}"
     echo -e "    ${C_GREEN}:dur [>5m|>1h|off]${C_RESET}            ${MSG_HELP_CMD_DUR:-Filtrar por duración mínima o máxima (ej: :dur >15m)}"
+    echo -e "    ${C_GREEN}:norm${C_RESET}                         ${MSG_HELP_CMD_NORM:-Activar/desactivar normalizador de volumen (--af=dynaudnorm)}"
+    echo -e "    ${C_GREEN}:pip${C_RESET}                          ${MSG_HELP_CMD_PIP:-Activar/desactivar mini-reproductor flotante (--ontop --no-border)}"
+    echo -e "    ${C_GREEN}:rec${C_RESET}                          ${MSG_HELP_CMD_REC:-Grabar stream/directo en disco mientras lo ves (--stream-record)}"
+    echo -e "    ${C_GREEN}:lyrics [auto|on|off]${C_RESET}         ${MSG_HELP_CMD_LYRICS:-Letras sincronizadas LRCLIB (auto = Solo Audio)}"
+    echo -e "    ${C_GREEN}:iptv [url|ruta.m3u]${C_RESET}          ${MSG_HELP_CMD_IPTV:-Abrir lista IPTV .m3u/.m3u8 propia (BYOP)}"
     echo -e "    ${C_GREEN}:lang [es|en]${C_RESET}                 ${MSG_HELP_CMD_LANG}"
     echo -e "    ${C_GREEN}:about${C_RESET}                        ${MSG_HELP_CMD_ABOUT:-Muestra los créditos y acerca de YT-CLI}"
     echo -e "    ${C_GREEN}q${C_RESET}                             ${MSG_HELP_CMD_QUIT}\n"
@@ -1575,6 +2168,13 @@ show_interactive_help() {
     echo -e "    ${C_CYAN}yt-cli --lang [es|en]${C_RESET}               ${MSG_HELP_CMD_LANG}"
     echo -e "    ${C_CYAN}yt-cli -v / --version${C_RESET}               ${MSG_HELP_CMD_ABOUT:-Muestra los créditos y acerca de YT-CLI}"
     echo -e "    ${C_CYAN}yt-cli -h${C_RESET}                           ${MSG_HELP_CLI_HELP}\n"
+    echo -e "  ${C_YELLOW}${MSG_HELP_MPV_HEADER:-Atajos útiles dentro de MPV (+1,000 sitios vía yt-dlp: Twitch, SoundCloud, Vimeo...):}${C_RESET}"
+    echo -e "    ${C_GREEN}i / Shift+I${C_RESET}  ${MSG_HELP_MPV_STATS:-Estadísticas (FPS, códec, hwdec)}  ${C_GREEN}Shift+T${C_RESET}  ${MSG_HELP_MPV_ONTOP:-Siempre encima (PiP)}"
+    echo -e "    ${C_GREEN}[ / ] / Bksp${C_RESET} ${MSG_HELP_MPV_SPEED:-Velocidad (1.1x..2x / 1.0x)}      ${C_GREEN}l${C_RESET}        ${MSG_HELP_MPV_LOOP:-Bucle A-B (3ra vez quita)}"
+    echo -e "    ${C_GREEN}. / ,${C_RESET}        ${MSG_HELP_MPV_FRAME:-Avanzar/retroceder 1 fotograma}  ${C_GREEN}s / S${C_RESET}    ${MSG_HELP_MPV_SHOT:-Captura (con/sin subtítulos)}"
+    echo -e "    ${C_GREEN}# / j${C_RESET}        ${MSG_HELP_MPV_TRACKS:-Cambiar pista audio / subtítulos} ${C_GREEN}z / x${C_RESET}    ${MSG_HELP_MPV_SYNC:-Sincronizar subtítulos (±100ms)}"
+    echo -e "    ${C_GREEN}1-8${C_RESET}          ${MSG_HELP_MPV_COLOR:-Contraste, brillo, gamma, color}  ${C_GREEN}d${C_RESET}        ${MSG_HELP_MPV_DEINT:-Desentrelazado (streams/TV)}"
+    echo -e "    ${C_GREEN}PgUp / PgDn${C_RESET}  ${MSG_HELP_MPV_CHAPS:-Saltar capítulos / SponsorBlock}\n"
     echo -e "${C_CYAN}================================================================${C_RESET}"
     echo -ne "${C_GRAY}${MSG_HELP_PRESS_ENTER:-Presiona [Enter] para volver al menú principal...}${C_RESET}"
     local _dummy=""
@@ -1587,7 +2187,7 @@ show_about() {
     echo -e "${C_CYAN}================================================================${C_RESET}"
     echo -e "${C_BOLD}                   ${MSG_ABOUT_TITLE:-ACERCA DE YT-CLI / CRÉDITOS}${C_RESET}"
     echo -e "${C_CYAN}================================================================${C_RESET}\n"
-    echo -e "  ${C_YELLOW}${MSG_ABOUT_VERSION:-Versión:}${C_RESET}      ${C_BOLD}v1.7${C_RESET}"
+    echo -e "  ${C_YELLOW}${MSG_ABOUT_VERSION:-Versión:}${C_RESET}      ${C_BOLD}v1.8${C_RESET}"
     echo -e "  ${C_YELLOW}${MSG_ABOUT_AUTHOR:-Autor:}${C_RESET}        ${C_GREEN}Kenny Waddell (@KennyWaddell)${C_RESET}"
     echo -e "  ${C_YELLOW}${MSG_ABOUT_COLLAB:-Colaboración:}${C_RESET} Google DeepMind / Antigravity"
     echo -e "  ${C_YELLOW}${MSG_ABOUT_LICENSE:-Licencia:}${C_RESET}     GNU General Public License v3.0 (GPLv3)"
@@ -1625,6 +2225,12 @@ main() {
                 echo "      --limit [1-200]           Cantidad de resultados por búsqueda (por defecto 25)"
                 echo "      --min-duration [dur]      Duración mínima (ej: 5m, 15m, 1h)"
                 echo "      --max-duration [dur]      Duración máxima (ej: 10m, 1h)"
+                echo "      --normalize               Normalizar volumen en MPV (--af=dynaudnorm)"
+                echo "      --pip                     Mini-reproductor flotante sin bordes (--ontop --no-border)"
+                echo "      --record                  Grabar stream mientras se reproduce (--stream-record)"
+                echo "      --lyrics                  Activar letras sincronizadas LRCLIB en video y audio"
+                echo "      --no-lyrics               Desactivar letras sincronizadas LRCLIB"
+                echo "      --iptv [url/archivo.m3u]  Abrir lista IPTV .m3u/.m3u8 propia (BYOP)"
                 echo "  -sb,--sponsorblock            Omitir patrocinadores al descargar (SponsorBlock)"
                 echo "      --sb-profile [modo]       Perfil SponsorBlock: basic | standard | all"
                 echo "      --sb-mark                 Marcar capítulos SponsorBlock al reproducir en MPV"
@@ -1649,7 +2255,7 @@ main() {
                 exit 0
                 ;;
             -v|--version|--about)
-                echo "YT-CLI v1.7"
+                echo "YT-CLI v1.8"
                 echo "Autor: Kenny Waddell (@KennyWaddell)"
                 echo "Colaboración: Google DeepMind / Antigravity"
                 echo "Licencia: GNU General Public License v3.0 (GPLv3)"
@@ -1715,6 +2321,35 @@ main() {
             --sb-mark)
                 SPONSORBLOCK_MARK="true"
                 shift 1
+                ;;
+            --normalize)
+                NORMALIZE_AUDIO="true"
+                shift 1
+                ;;
+            --pip)
+                PIP_MODE="true"
+                shift 1
+                ;;
+            --record)
+                RECORD_STREAM="true"
+                shift 1
+                ;;
+            --lyrics)
+                LYRICS_MODE="always"
+                shift 1
+                ;;
+            --no-lyrics)
+                LYRICS_MODE="off"
+                shift 1
+                ;;
+            --iptv)
+                shift
+                if [ $# -gt 0 ]; then
+                    open_iptv_playlist "$1"
+                else
+                    open_iptv_playlist ""
+                fi
+                exit 0
                 ;;
             --min-views)
                 if [ $# -gt 1 ]; then
@@ -1948,6 +2583,62 @@ main() {
             continue
         fi
 
+        if [[ "$query" == ":norm" || "$query" == ":normalize" ]]; then
+            if [ "$NORMALIZE_AUDIO" = "true" ]; then
+                NORMALIZE_AUDIO="false"
+                echo -e "${C_YELLOW}${MSG_NORM_OFF:-Normalizador de audio (--af=dynaudnorm): DESACTIVADO}${C_RESET}"
+            else
+                NORMALIZE_AUDIO="true"
+                echo -e "${C_GREEN}✔ ${MSG_NORM_ON:-Normalizador de audio (--af=dynaudnorm): ACTIVADO}${C_RESET}"
+            fi
+            sleep 1.0
+            continue
+        fi
+
+        if [[ "$query" == ":pip" ]]; then
+            if [ "$PIP_MODE" = "true" ]; then
+                PIP_MODE="false"
+                echo -e "${C_YELLOW}${MSG_PIP_OFF:-Mini-reproductor sin bordes (--ontop --no-border): DESACTIVADO}${C_RESET}"
+            else
+                PIP_MODE="true"
+                echo -e "${C_GREEN}✔ ${MSG_PIP_ON:-Mini-reproductor sin bordes (--ontop --no-border): ACTIVADO}${C_RESET}"
+            fi
+            sleep 1.0
+            continue
+        fi
+
+        if [[ "$query" == ":rec" || "$query" == ":record" ]]; then
+            if [ "$RECORD_STREAM" = "true" ]; then
+                RECORD_STREAM="false"
+                echo -e "${C_YELLOW}${MSG_REC_OFF:-Grabación de stream (--stream-record): DESACTIVADA}${C_RESET}"
+            else
+                RECORD_STREAM="true"
+                echo -e "${C_GREEN}✔ ${MSG_REC_ON:-Grabación de stream (--stream-record): ACTIVADA (se guardará en .ts al reproducir)}${C_RESET}"
+            fi
+            sleep 1.0
+            continue
+        fi
+
+        if [[ "$query" =~ ^:(lyrics|letras)([[:space:]]+.*)?$ ]]; then
+            local lyr_arg
+            lyr_arg=$(echo "$query" | awk '{print tolower($2)}')
+            case "$lyr_arg" in
+                on|always|1|si|sí) LYRICS_MODE="always" ;;
+                off|0|no)          LYRICS_MODE="off" ;;
+                auto)              LYRICS_MODE="auto" ;;
+                *)
+                    case "$LYRICS_MODE" in
+                        auto)   LYRICS_MODE="always" ;;
+                        always) LYRICS_MODE="off" ;;
+                        *)      LYRICS_MODE="auto" ;;
+                    esac
+                    ;;
+            esac
+            echo -e "${C_GREEN}✔ ${MSG_LYRICS_SET:-Letras LRCLIB:} ${C_BOLD}${LYRICS_MODE}${C_RESET}"
+            sleep 1.0
+            continue
+        fi
+
         if [[ "$query" =~ ^:lang([[:space:]]+.*)?$ ]]; then
             local l_arg
             l_arg=$(echo "$query" | awk '{print $2}')
@@ -1973,12 +2664,29 @@ main() {
         fi
 
         if [[ "$query" == ":c" || "$query" == "cookies" ]]; then
-            echo -ne "${C_CYAN}${MSG_COOKIE_PROMPT:-Introduce navegador o ruta a cookies (ej: brave, firefox, cookies.txt): }${C_RESET}"
+            echo -ne "${C_CYAN}${MSG_COOKIE_PROMPT:-Introduce navegador o ruta a cookies (ej: brave, firefox, cookies.txt) o [0] para volver: }${C_RESET}"
             read -r c_input
-            if [ -n "$c_input" ]; then
+            if [ -n "$c_input" ] && [[ ! "$c_input" =~ ^(0|[qQ]|cancel|cancelar|volver|atras)$ ]]; then
                 set_cookies "$c_input"
                 sleep 1.2
             fi
+            continue
+        fi
+
+        if [[ "$query" =~ ^:(iptv|m3u)([[:space:]]+.*)?$ ]]; then
+            local iptv_arg
+            iptv_arg=$(echo "$query" | sed -E 's/^:(iptv|m3u)[[:space:]]*//')
+            open_iptv_playlist "$iptv_arg"
+            continue
+        fi
+
+        if is_m3u_source "$query"; then
+            open_iptv_playlist "$query"
+            continue
+        fi
+
+        if is_spotify_url "$query"; then
+            open_spotify_url "$query"
             continue
         fi
 

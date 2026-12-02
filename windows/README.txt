@@ -34,7 +34,7 @@ All multimedia engines are pre-packaged inside the "bin/" folder:
   - vulkan-1.dll      (Graphics compatibility runtime)
   - d3dcompiler_43.dll
 
-FEATURES (v1.7)
+FEATURES (v1.8)
 ---------------
 * Smooth video streaming in 360p, 480p, 720p, 1080p, and 60 FPS (D3D11VA/DXVA2 with safe software fallback).
 * Visual playlist loading in the results table: paste a playlist URL and click Search/Enter.
@@ -104,7 +104,7 @@ Todos los motores multimedia ya vienen incluidos dentro de la carpeta "bin/":
   - vulkan-1.dll      (Libreria de compatibilidad grafica)
   - d3dcompiler_43.dll
 
-CARACTERISTICAS (v1.7)
+CARACTERISTICAS (v1.8)
 ----------------------
 * Streaming fluido en 360p, 480p, 720p, 1080p y 60 FPS (D3D11VA/DXVA2 con respaldo seguro a software).
 * Carga visual de playlists en la tabla: pega una URL de playlist y pulsa Buscar o Enter.

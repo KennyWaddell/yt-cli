@@ -135,7 +135,7 @@ class TestYtCliSuite(unittest.TestCase):
         self.assertIn("MAX_FPS", cli_src)
         self.assertIn("best[height<=${target_h}]", cli_src)
         self.assertIn("bestvideo[height<=${height}]+bestaudio", cli_src)
-        self.assertIn("YT-CLI v1.7", cli_src)
+        self.assertIn("YT-CLI v1.8", cli_src)
         self.assertIn("sponsorblock-mark=", cli_src)
         self.assertIn("sponsorblock-mark=", gui_src)
 
@@ -376,6 +376,99 @@ class TestYtCliSuite(unittest.TestCase):
             if isinstance(node, ast.Name) and node.id in ("is_en", "is_es")
         }
         self.assertEqual(forbidden_names, set(), f"Variables binarias detectadas en YtCliGUI: {forbidden_names}")
+
+    def test_lyrics_lrclib_lua_and_path_resolution(self):
+        """El script Lua de letras LRCLIB existe y get_lyrics_lua_path lo resuelve."""
+        lua_path = yt_cli_gui.get_lyrics_lua_path()
+        self.assertTrue(lua_path.endswith(os.path.join("mpv", "lyrics_lrclib.lua")))
+        self.assertTrue(os.path.isfile(lua_path))
+        with open(lua_path, "r", encoding="utf-8") as f:
+            lua_src = f.read()
+        self.assertIn("https://lrclib.net/api/get", lua_src)
+        self.assertIn("sub-add", lua_src)
+
+    def test_embed_lyrics_in_audio_helper(self):
+        """_clean_lyrics_title limpia etiquetas y embed_lyrics_in_audio invoca ffmpeg con -c copy."""
+        self.assertEqual(
+            yt_cli_gui._clean_lyrics_title("Artist - Song (Official Video) [HD]"),
+            "Artist - Song",
+        )
+        with tempfile.TemporaryDirectory() as tmpdir:
+            mp3_path = os.path.join(tmpdir, "Artist - Song.mp3")
+            with open(mp3_path, "wb") as f:
+                f.write(b"ID3dummy")
+            tmp_out = f"{mp3_path}.ytcli_tmp.mp3"
+
+            def fake_run(cmd, **kwargs):
+                with open(tmp_out, "wb") as out_f:
+                    out_f.write(b"ID3updated")
+                return mock.MagicMock(returncode=0)
+
+            with mock.patch.object(yt_cli_gui, "fetch_lrclib_lyrics", return_value=("Line 1\nLine 2", "[00:01.00]Line 1")), \
+                    mock.patch.object(yt_cli_gui.subprocess, "run", side_effect=fake_run) as mock_run:
+                ok = yt_cli_gui.embed_lyrics_in_audio(mp3_path, ffmpeg_cmd="ffmpeg")
+            self.assertTrue(ok)
+            called_cmd = mock_run.call_args[0][0]
+            self.assertIn("-c", called_cmd)
+            self.assertIn("copy", called_cmd)
+            self.assertIn("lyrics=Line 1\nLine 2", called_cmd)
+            with open(mp3_path, "rb") as f:
+                self.assertEqual(f.read(), b"ID3updated")
+
+    def test_parse_m3u_and_is_m3u_source(self):
+        """parse_m3u_content extrae canales #EXTINF y rechaza esquemas inseguros."""
+        m3u_sample = (
+            "#EXTM3U\n"
+            '#EXTINF:-1 group-title="News",Canal 24H\n'
+            "https://example.com/live/24h.m3u8\n"
+            "#EXTINF:-1,Bad Scheme\n"
+            "javascript:alert(1)\n"
+            "#EXTINF:-1,Radio Local\n"
+            "http://stream.example.org/radio\n"
+        )
+        items = yt_cli_gui.parse_m3u_content(m3u_sample)
+        self.assertEqual(len(items), 2)
+        self.assertEqual(items[0]["title"], "Canal 24H")
+        self.assertEqual(items[0]["channel"], "News")
+        self.assertEqual(items[0]["duration"], "LIVE")
+        self.assertEqual(items[0]["id"], "https://example.com/live/24h.m3u8")
+        self.assertEqual(items[1]["channel"], "IPTV")
+        self.assertTrue(yt_cli_gui.is_m3u_source("https://example.com/tv.m3u8?token=1"))
+        self.assertFalse(yt_cli_gui.is_m3u_source("https://www.youtube.com/watch?v=dQw4w9WgXcQ"))
+
+    def test_spotify_url_and_embed_parser(self):
+        """parse_spotify_url y parse_spotify_embed_html extraen pistas sin spotdl."""
+        self.assertEqual(
+            yt_cli_gui.parse_spotify_url("https://open.spotify.com/intl-es/playlist/37i9dQZF1DXcBWIGoYBM5M?si=abc"),
+            ("playlist", "37i9dQZF1DXcBWIGoYBM5M"),
+        )
+        self.assertEqual(
+            yt_cli_gui.parse_spotify_url("spotify:track:4cOdK2wGLETKBW3PvgPWqT"),
+            ("track", "4cOdK2wGLETKBW3PvgPWqT"),
+        )
+        self.assertFalse(yt_cli_gui.is_spotify_url("https://www.youtube.com/watch?v=dQw4w9WgXcQ"))
+
+        sample_html = (
+            '<html><script id="__NEXT_DATA__" type="application/json">'
+            '{"props":{"pageProps":{"state":{"data":{"entity":{"type":"playlist","trackList":['
+            '{"title":"Mil Vidas","subtitle":"Nach","duration":251000}'
+            ']}}}}}}</script></html>'
+        )
+        items = yt_cli_gui.parse_spotify_embed_html(sample_html)
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0]["title"], "Mil Vidas")
+        self.assertEqual(items[0]["channel"], "Nach")
+        self.assertEqual(items[0]["duration"], "4:11")
+        self.assertEqual(items[0]["id"], "ytsearch1:Nach - Mil Vidas")
+
+    def test_tray_unmap_noop_when_disabled(self):
+        """_on_window_unmap no oculta la ventana si minimize_to_tray está desactivado."""
+        stub = self._make_worker_stub(tempfile.gettempdir())
+        stub.minimize_to_tray = False
+        stub._tray_active = False
+        stub.root = mock.MagicMock()
+        stub._on_window_unmap(None)
+        stub.root.withdraw.assert_not_called()
 
 
 if __name__ == "__main__":

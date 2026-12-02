@@ -205,7 +205,23 @@ yt-cli -d "https://www.tiktok.com/@usuario/video/..."
 yt-cli --limit 100 --min-duration 1h "musica ambiental"
 ```
 
-### 6. Cambiar Idioma
+### 6. Reproductor IPTV / M3U (BYOP) y Enlaces Públicos de Spotify
+```bash
+# CLI Linux — carga tu propia URL o archivo local .m3u/.m3u8 (Enter recarga la última):
+:iptv
+:iptv https://ejemplo.com/lista.m3u
+
+# CLI Linux y GUI Windows — pega un enlace público de playlist, álbum o canción de Spotify:
+# (Lee los títulos desde /embed/ y reproduce/descarga el audio equivalente desde YouTube)
+https://open.spotify.com/playlist/...
+```
+
+> **Limitaciones reales (v1.8):**
+> * **IPTV (BYOP):** YT-CLI no incluye ni precarga canales; debes aportar tu propia URL o archivo `.m3u`/`.m3u8`.
+> * **Enlaces de Spotify:** YT-CLI lee la vista pública `/embed/` (tope aproximado de ~100 canciones) y busca cada tema en YouTube — canciones o podcasts exclusivos de Spotify que no estén en YouTube no se podrán reproducir.
+> * **Letras (LRCLIB):** Las letras sincronizadas se muestran en vivo dentro de **MPV** (`lyrics_lrclib.lua`). Al descargar música, la opción de incrustar letra la guarda en los metadatos para reproductores de música dedicados (VLC/MPV no pintan etiquetas estáticas de audio como subtítulos).
+
+### 7. Cambiar Idioma
 ```bash
 # Cambiar idioma por línea de comandos:
 yt-cli --lang es
@@ -360,6 +376,7 @@ sudo yt-dlp -U
 - [x] Vista de Descargas en GUI Windows (reproducir, reanudar `.part`, abrir carpeta, limpiar lista, borrar) y carga visual de playlists en tabla (v1.7).
 - [x] Barra de progreso real 0–100%, recorte `HH:MM:SS` (con respaldo local TLS para Win 7/8.1), botón `Actualizar yt-dlp` en Opciones, Abrir carpeta y diálogo de Ayuda integrado (v1.7).
 - [x] Límite de resultados (`:limit` / `--limit`) y filtro de duración (`:dur` / `--min-duration` / `--max-duration`) en CLI Linux, más paridad completa en 10 idiomas en diálogos y ordenamiento de columnas de la GUI Windows (v1.7.1).
+- [x] Reproductor IPTV `.m3u`/`.m3u8` (BYOP) con reconexión automática, historial de canales y memoria de última lista; playlists públicas de Spotify vía YouTube (sin `spotdl`); letras sincronizadas LRCLIB en MPV (`lyrics_lrclib.lua`) y metadatos opcionales al descargar; opciones ligeras de MPV (`:norm`, `:pip`, `:rec`); minimizar a la bandeja del sistema (System Tray) en Windows (v1.8).
 
 ---
 

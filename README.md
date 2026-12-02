@@ -202,7 +202,23 @@ yt-cli -d "https://www.tiktok.com/@user/video/..."
 yt-cli --limit 100 --min-duration 1h "ambient music"
 ```
 
-### 6. Switching Languages
+### 6. IPTV / M3U Player (BYOP) & Public Spotify Links
+```bash
+# Linux CLI — load your own .m3u/.m3u8 URL or local file (Enter reloads last playlist):
+:iptv
+:iptv https://example.com/playlist.m3u
+
+# Linux CLI & Windows GUI — paste any public Spotify playlist, album, or track URL:
+# (Extracts track names from public /embed/ and resolves audio via YouTube)
+https://open.spotify.com/playlist/...
+```
+
+> **Known Limitations (v1.8):**
+> * **IPTV (BYOP):** YT-CLI never bundles or pre-loads TV channels; you must provide your own `.m3u`/`.m3u8` URL or local file.
+> * **Spotify links:** YT-CLI reads public `/embed/` metadata (~100-track cap) and plays/downloads matching audio from YouTube — Spotify-exclusive tracks/podcasts not available on YouTube cannot be played.
+> * **Lyrics (LRCLIB):** Synced lyrics display live inside **MPV** (`lyrics_lrclib.lua`). When downloading music, optional embedded lyrics are written as metadata tags for dedicated music players (VLC/MPV do not render static audio metadata tags as subtitles).
+
+### 7. Switching Languages
 ```bash
 # Set language via command line:
 yt-cli --lang en
@@ -357,6 +373,7 @@ Community translations are warmly welcomed! The localization system is modular a
 - [x] Windows GUI Downloads view (play, resume interrupted `.part`, open folder, clear list, delete) & visual playlist loading in table (v1.7).
 - [x] Real-time 0–100% download progress bar, `HH:MM:SS` trimming (with local Win 7/8.1 TLS fallback), `Options -> Update yt-dlp`, one-click Open Folder button, and built-in Help dialog (v1.7).
 - [x] Linux CLI search result limit (`:limit` / `--limit`) & duration filter (`:dur` / `--min-duration` / `--max-duration`), plus full 10-language parity across Windows GUI dialogs & sort headers (v1.7.1).
+- [x] BYOP IPTV `.m3u`/`.m3u8` player with auto-reconnect, channel history & last-list memory; public Spotify playlist/album/track playback via YouTube (no `spotdl`); LRCLIB synced lyrics in MPV (`lyrics_lrclib.lua`) & optional metadata embedding; lightweight MPV options (`--af=dynaudnorm`, PiP `--ontop --autofit`, `--stream-record`); Windows System Tray minimize option (v1.8).
 
 ---
 

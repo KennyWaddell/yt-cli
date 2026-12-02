@@ -19,6 +19,17 @@ LANG_OPTIONS = [
 
 GUI_STRINGS = {
     "es": {
+        "opts_minimize_tray": "Minimizar a la bandeja del sistema (System Tray)",
+        "tray_restore": "Restaurar YT-CLI",
+        "tray_exit": "Salir",
+        "spotify_loading": "Cargando pistas públicas de Spotify...",
+        "spotify_empty": "No se pudieron leer pistas públicas desde ese enlace de Spotify.",
+        "iptv_last_title": "Lista IPTV",
+        "iptv_last_prompt": "¿Cargar la última lista IPTV?\n({src})\n\n[Sí] Última lista  |  [No] Elegir archivo .m3u",
+        "iptv_btn": "IPTV",
+        "iptv_pick_title": "Abrir lista IPTV (.m3u / .m3u8)",
+        "iptv_loading": "Cargando lista IPTV / M3U...",
+        "iptv_empty": "No se encontraron canales válidos en la lista M3U.",
         "title": "YT-CLI",
         "subtitle": "Cliente Multimedia Ultraligero",
         "theme_light": "☀ Modo Claro",
@@ -54,6 +65,10 @@ GUI_STRINGS = {
         "ready": "Listo.",
         "sponsorblock": "Saltar patrocinadores (SponsorBlock)",
         "sb_mark_mpv": "Marcar segmentos SponsorBlock como capítulos en MPV",
+        "opts_normalize_audio": "Nivelar volumen automáticamente (--af=dynaudnorm)",
+        "opts_pip_mode": "Mini-reproductor flotante sin bordes (--ontop --no-border)",
+        "opts_record_stream": "Grabar stream al reproducir (--stream-record .ts)",
+        "opts_lyrics_audio": "Buscar letras sincronizadas en modo Audio (LRCLIB)",
         "open_channel": "Ver vídeos de este canal",
         "open_folder": "Abrir",
         "downloads": "Descargas",
@@ -112,21 +127,30 @@ GUI_STRINGS = {
             "1. Búsqueda, Playlists y Salto a Canal:\n"
             "   • Escribe palabras clave, enlace de vídeo/playlist o @canal (ej. @kennyw).\n"
             "   • Pega una URL de playlist y pulsa Buscar o Enter para listar sus vídeos.\n"
-            "   • Haz clic derecho sobre cualquier resultado para ver vídeos de ese canal.\n\n"
+            "   • Haz clic derecho sobre cualquier resultado para ver vídeos de ese canal.\n"
+            "\n"
             "2. Controles de Reproducción:\n"
             "   • Haz doble clic o pulsa Enter sobre un resultado para reproducirlo.\n"
             "   • Dentro de MPV: Espacio (Pausa), Flechas (Avanzar/Retroceder),\n"
-            "     F (Pantalla completa), 9/0 (Volumen), L (Bucle en audio), Q (Salir).\n\n"
+            "     F (Pantalla completa), 9/0 (Volumen), L (Bucle en audio), Q (Salir).\n"
+            "\n"
             "3. Descargas, Recorte y Carpeta:\n"
             "   • En Opciones de MP4/Audio puedes elegir resolución, FPS y formato.\n"
             "   • El recorte acepta HH:MM:SS o MM:SS (ej. 00:01:30 a 00:05:00).\n"
             "   • Pulsa 'Descargas' para reproducir, reanudar interrumpidas o borrar.\n"
             "   • Pulsa 'Abrir' junto a Examinar para abrir tu carpeta de destino.\n"
-            "   • Los subtítulos se descargan en el idioma actual de la interfaz (.srt + .txt).\n\n"
+            "   • Los subtítulos se descargan en el idioma actual de la interfaz (.srt + .txt).\n"
+            "\n"
             "4. Cookies y Actualizaciones:\n"
             "   • Usa Cookies solo para vídeos privados o con restricción de edad.\n"
             "   • Si YouTube cambia su sistema, abre Opciones -> 'Actualizar yt-dlp'\n"
-            "     (o reemplaza bin/yt-dlp.exe) sin tener que reinstalar YT-CLI."
+            "     (o reemplaza bin/yt-dlp.exe) sin tener que reinstalar YT-CLI.\n"
+            "\n"
+            "   • Más atajos MPV: i/Shift+I (Estadísticas), Shift+T (Siempre encima),\n"
+            "     [ / ] / Backspace (Velocidad), . / , (Fotograma), s/S (Captura),\n"
+            "     #/j/z/x (Audio/Subtítulos/Sync), 1-8 (Color), d (Desentrelazar),\n"
+            "     PgUp/PgDn (Capítulos/SponsorBlock).\n"
+            "   • +1,000 sitios compatibles vía yt-dlp (Twitch, SoundCloud, Vimeo, Reddit...)."
         ),
         "opts_title": "Opciones",
         "opts_heading": "Historial y Reproducción",
@@ -178,6 +202,7 @@ GUI_STRINGS = {
         "dl_br_192": "192 kbps (Recomendado)",
         "dl_br_128": "128 kbps (Ahorro de espacio)",
         "dl_audio_thumb": "Incrustar carátula oficial en el archivo",
+        "dl_audio_embed_lyrics": "Incrustar letra en metadatos (LRCLIB)",
         "dl_audio_split": "Dividir en pistas/capítulos automáticos",
         "dl_busy": "Ya hay una descarga o extracción de subtítulos en curso.",
         "dl_starting": "Iniciando descarga ({count} elemento(s))...",
@@ -210,6 +235,17 @@ GUI_STRINGS = {
         "err_loadlibrary": "No se pudo cargar yt-dlp.exe (falta DLL del sistema). El motor yt-dlp.exe oficial requiere Windows 8.1/10/11 (o un extensor de API como VxKex / VxKex NEXT en Windows 7 SP1).",
     },
     "en": {
+        "opts_minimize_tray": "Minimize to System Tray",
+        "tray_restore": "Restore YT-CLI",
+        "tray_exit": "Exit",
+        "spotify_loading": "Loading public Spotify tracks...",
+        "spotify_empty": "Could not read public tracks from that Spotify link.",
+        "iptv_last_title": "IPTV Playlist",
+        "iptv_last_prompt": "Load last IPTV playlist?\n({src})\n\n[Yes] Last playlist  |  [No] Choose .m3u file",
+        "iptv_btn": "IPTV",
+        "iptv_pick_title": "Open IPTV playlist (.m3u / .m3u8)",
+        "iptv_loading": "Loading IPTV / M3U playlist...",
+        "iptv_empty": "No valid channels found in M3U playlist.",
         "title": "YT-CLI",
         "subtitle": "Ultralight Multimedia Client",
         "theme_light": "☀ Light Mode",
@@ -245,6 +281,10 @@ GUI_STRINGS = {
         "ready": "Ready.",
         "sponsorblock": "Skip sponsors (SponsorBlock)",
         "sb_mark_mpv": "Mark SponsorBlock segments as chapters in MPV",
+        "opts_normalize_audio": "Auto-level audio volume (--af=dynaudnorm)",
+        "opts_pip_mode": "Borderless floating mini-player (--ontop --no-border)",
+        "opts_record_stream": "Record stream while watching (--stream-record .ts)",
+        "opts_lyrics_audio": "Fetch synchronized lyrics in Audio mode (LRCLIB)",
         "open_channel": "View videos from this channel",
         "open_folder": "Open",
         "downloads": "Downloads",
@@ -303,21 +343,30 @@ GUI_STRINGS = {
             "1. Search, Playlists & Channel Jump:\n"
             "   • Type keywords, a YouTube/playlist URL, or @channel (e.g. @kennyw).\n"
             "   • Paste a playlist URL and click Search/Enter to list its videos.\n"
-            "   • Right-click any result to browse videos from that channel.\n\n"
+            "   • Right-click any result to browse videos from that channel.\n"
+            "\n"
             "2. Playback Controls:\n"
             "   • Double-click or press Enter on a result to play video.\n"
             "   • Inside MPV: Space (Pause), Left/Right (Seek), F (Fullscreen),\n"
-            "     9/0 (Volume), L (Loop in audio mode), Q (Quit & save position).\n\n"
+            "     9/0 (Volume), L (Loop in audio mode), Q (Quit & save position).\n"
+            "\n"
             "3. Downloads, Trimming & Folder:\n"
             "   • In MP4/Audio options choose quality, FPS, and format.\n"
             "   • Time trimming accepts HH:MM:SS or MM:SS (e.g. 00:01:30 to 00:05:00).\n"
             "   • Click 'Downloads' to play finished files, resume stopped ones, or delete.\n"
             "   • Click 'Open' next to Browse to open your destination folder.\n"
-            "   • Subtitles are fetched in the active interface language (.srt + .txt).\n\n"
+            "   • Subtitles are fetched in the active interface language (.srt + .txt).\n"
+            "\n"
             "4. Cookies & Updates:\n"
             "   • Select your browser in Cookies only for age-restricted/private videos.\n"
             "   • If YouTube changes something, open Options -> 'Update yt-dlp'\n"
-            "     (or replace bin/yt-dlp.exe manually) without reinstalling YT-CLI."
+            "     (or replace bin/yt-dlp.exe manually) without reinstalling YT-CLI.\n"
+            "\n"
+            "   • More MPV shortcuts: i/Shift+I (Stats), Shift+T (Always on top),\n"
+            "     [ / ] / Backspace (Speed), . / , (Frame step), s/S (Screenshot),\n"
+            "     #/j/z/x (Audio/Subs/Sync), 1-8 (Color), d (Deinterlace),\n"
+            "     PgUp/PgDn (Chapters/SponsorBlock).\n"
+            "   • 1,000+ sites supported via yt-dlp (Twitch, SoundCloud, Vimeo, Reddit...)."
         ),
         "opts_title": "Options",
         "opts_heading": "History & Playback",
@@ -369,6 +418,7 @@ GUI_STRINGS = {
         "dl_br_192": "192 kbps (Standard)",
         "dl_br_128": "128 kbps (Lightweight)",
         "dl_audio_thumb": "Embed official cover art",
+        "dl_audio_embed_lyrics": "Embed lyrics in metadata (LRCLIB)",
         "dl_audio_split": "Split tracks/chapters (--split-chapters)",
         "dl_busy": "A download or subtitle extraction is already in progress.",
         "dl_starting": "Starting download ({count} items)...",
@@ -401,6 +451,17 @@ GUI_STRINGS = {
         "err_loadlibrary": "Could not load yt-dlp.exe (missing system DLL). Official yt-dlp.exe requires Windows 8.1/10/11 (or an API extender such as VxKex / VxKex NEXT on Windows 7 SP1).",
     },
     "zh": {
+        "opts_minimize_tray": "最小化到系统托盘 (System Tray)",
+        "tray_restore": "恢复 YT-CLI",
+        "tray_exit": "退出",
+        "spotify_loading": "正在加载 Spotify 公开曲目...",
+        "spotify_empty": "无法从该 Spotify 链接读取公开曲目。",
+        "iptv_last_title": "IPTV 列表",
+        "iptv_last_prompt": "加载上次的 IPTV 列表？\n({src})\n\n[是] 上次列表  |  [否] 选择 .m3u 文件",
+        "iptv_btn": "IPTV",
+        "iptv_pick_title": "打开 IPTV 播放列表 (.m3u / .m3u8)",
+        "iptv_loading": "正在加载 IPTV / M3U 列表...",
+        "iptv_empty": "未在 M3U 列表中找到有效频道。",
         "title": "YT-CLI",
         "subtitle": "超轻量级多媒体客户端",
         "theme_light": "☀ 浅色模式",
@@ -436,6 +497,10 @@ GUI_STRINGS = {
         "ready": "就绪。",
         "sponsorblock": "跳过赞助片段 (SponsorBlock)",
         "sb_mark_mpv": "在 MPV 中将赞助片段标记为章节",
+        "opts_normalize_audio": "自动音量均衡 (--af=dynaudnorm)",
+        "opts_pip_mode": "无边框置顶迷你播放器 (--ontop --no-border)",
+        "opts_record_stream": "播放时录制直播流 (--stream-record .ts)",
+        "opts_lyrics_audio": "在纯音频模式下获取同步歌词 (LRCLIB)",
         "open_channel": "查看该频道的视频",
         "open_folder": "打开",
         "downloads": "下载列表",
@@ -494,21 +559,29 @@ GUI_STRINGS = {
             "1. 搜索、播放列表与频道跳转：\n"
             "   • 输入关键词、YouTube/播放列表链接或 @频道（例如 @kennyw）。\n"
             "   • 粘贴播放列表链接并点击搜索或回车即可列出视频。\n"
-            "   • 右键任意结果可浏览该频道的视频。\n\n"
+            "   • 右键任意结果可浏览该频道的视频。\n"
+            "\n"
             "2. 播放控制：\n"
             "   • 双击或按回车键播放选中的视频。\n"
             "   • MPV 快捷键：空格（暂停）、方向键（快进/快退）、F（全屏）、\n"
-            "     9/0（音量）、L（音频循环）、Q（退出并保存进度）。\n\n"
+            "     9/0（音量）、L（音频循环）、Q（退出并保存进度）。\n"
+            "\n"
             "3. 下载、裁剪与文件夹：\n"
             "   • 在 MP4/音频选项中可选择画质、帧率与格式。\n"
             "   • 时间裁剪支持 HH:MM:SS 或 MM:SS（例如 00:01:30 到 00:05:00）。\n"
             "   • 点击“下载列表”可播放已完成文件、继续中断任务或删除记录。\n"
             "   • 点击“浏览”旁的“打开”可打开保存目录。\n"
-            "   • 字幕会按当前界面语言下载（.srt + .txt）。\n\n"
+            "   • 字幕会按当前界面语言下载（.srt + .txt）。\n"
+            "\n"
             "4. Cookies 与更新：\n"
             "   • 仅在需要观看年龄限制或私密视频时选择浏览器 Cookies。\n"
             "   • 若 YouTube 发生变动，打开选项 -> “更新 yt-dlp”\n"
-            "     （或手动替换 bin/yt-dlp.exe），无需重装 YT-CLI。"
+            "     （或手动替换 bin/yt-dlp.exe），无需重装 YT-CLI。\n"
+            "\n"
+            "   • 更多 MPV 快捷键：i/Shift+I (统计), Shift+T (置顶), [ / ] / Backspace (倍速),\n"
+            "     . / , (逐帧), s/S (截图), #/j/z/x (音轨/字幕/同步), 1-8 (画面), d (反交错),\n"
+            "     PgUp/PgDn (章节/SponsorBlock)。\n"
+            "   • 通过 yt-dlp 支持 1,000+ 网站（Twitch、SoundCloud、Vimeo、Reddit 等）。"
         ),
         "opts_title": "选项",
         "opts_heading": "历史记录与播放",
@@ -560,6 +633,7 @@ GUI_STRINGS = {
         "dl_br_192": "192 kbps（标准推荐）",
         "dl_br_128": "128 kbps（节省空间）",
         "dl_audio_thumb": "嵌入官方封面图",
+        "dl_audio_embed_lyrics": "将歌词嵌入元数据 (LRCLIB)",
         "dl_audio_split": "按音轨/章节拆分 (--split-chapters)",
         "dl_busy": "已有下载或字幕提取任务正在进行中。",
         "dl_starting": "正在开始下载（{count} 项）...",
@@ -592,6 +666,17 @@ GUI_STRINGS = {
         "err_loadlibrary": "无法加载 yt-dlp.exe（缺少系统 DLL）。官方 yt-dlp.exe 需要 Windows 8.1/10/11（或在 Windows 7 SP1 上使用 VxKex / VxKex NEXT 扩展）。",
     },
     "hi": {
+        "opts_minimize_tray": "सिस्टम ट्रे में छोटा करें (System Tray)",
+        "tray_restore": "YT-CLI वापस खोलें",
+        "tray_exit": "बंद करें",
+        "spotify_loading": "सार्वजनिक Spotify ट्रैक लोड हो रहे हैं...",
+        "spotify_empty": "उस Spotify लिंक से सार्वजनिक ट्रैक नहीं पढ़े जा सके।",
+        "iptv_last_title": "IPTV प्लेलिस्ट",
+        "iptv_last_prompt": "पिछली IPTV प्लेलिस्ट लोड करें?\n({src})\n\n[हाँ] पिछली लिस्ट  |  [नहीं] .m3u फ़ाइल चुनें",
+        "iptv_btn": "IPTV",
+        "iptv_pick_title": "IPTV प्लेलिस्ट खोलें (.m3u / .m3u8)",
+        "iptv_loading": "IPTV / M3U प्लेलिस्ट लोड हो रही है...",
+        "iptv_empty": "M3U प्लेलिस्ट में कोई मान्य चैनल नहीं मिला।",
         "title": "YT-CLI",
         "subtitle": "अल्ट्रालाइट मल्टीमीडिया क्लाइंट",
         "theme_light": "☀ लाइट मोड",
@@ -627,6 +712,10 @@ GUI_STRINGS = {
         "ready": "तैयार।",
         "sponsorblock": "स्पॉन्सर छोड़ें (SponsorBlock)",
         "sb_mark_mpv": "MPV में SponsorBlock सेगमेंट को अध्याय के रूप में चिह्नित करें",
+        "opts_normalize_audio": "ऑटो वॉल्यूम नॉर्मलाइज़र (--af=dynaudnorm)",
+        "opts_pip_mode": "बॉर्डरलेस फ्लोटिंग मिनी-प्लेयर (--ontop --no-border)",
+        "opts_record_stream": "देखते समय स्ट्रीम रिकॉर्ड करें (--stream-record .ts)",
+        "opts_lyrics_audio": "ऑडियो मोड में सिंक किए गए बोल खोजें (LRCLIB)",
         "open_channel": "इस चैनल के वीडियो देखें",
         "open_folder": "खोलें",
         "downloads": "डाउनलोड",
@@ -685,20 +774,28 @@ GUI_STRINGS = {
             "1. खोज, प्लेलिस्ट और चैनल जंप:\n"
             "   • कीवर्ड, YouTube/प्लेलिस्ट URL या @चैनल (जैसे @kennyw) लिखें।\n"
             "   • प्लेलिस्ट URL पेस्ट करें और वीडियो देखने के लिए खोजें/Enter दबाएं।\n"
-            "   • किसी चैनल के वीडियो देखने के लिए परिणाम पर राइट-क्लिक करें।\n\n"
+            "   • किसी चैनल के वीडियो देखने के लिए परिणाम पर राइट-क्लिक करें।\n"
+            "\n"
             "2. प्लेबैक नियंत्रण:\n"
             "   • चलाने के लिए परिणाम पर डबल-क्लिक करें या Enter दबाएं।\n"
             "   • MPV में: Space (रोकें), तीर कुंजी (आगे/पीछे), F (फुलस्क्रीन),\n"
-            "     9/0 (वॉल्यूम), L (ऑडियो लूप), Q (बंद करें और स्थिति सहेजें)।\n\n"
+            "     9/0 (वॉल्यूम), L (ऑडियो लूप), Q (बंद करें और स्थिति सहेजें)।\n"
+            "\n"
             "3. डाउनलोड, ट्रिमिंग और फ़ोल्डर:\n"
             "   • MP4/ऑडियो विकल्पों में गुणवत्ता, FPS और प्रारूप चुनें।\n"
             "   • समय ट्रिमिंग HH:MM:SS या MM:SS स्वीकार करता है (जैसे 00:01:30 से 00:05:00)।\n"
             "   • पूर्ण फ़ाइलें चलाने, रुकी हुई फिर से शुरू करने या हटाने के लिए 'डाउनलोड' चुनें।\n"
             "   • अपना गंतव्य फ़ोल्डर खोलने के लिए ब्राउज़ के पास 'खोलें' दबाएं।\n"
-            "   • उपशीर्षक सक्रिय इंटरफ़ेस भाषा में डाउनलोड होते हैं (.srt + .txt)।\n\n"
+            "   • उपशीर्षक सक्रिय इंटरफ़ेस भाषा में डाउनलोड होते हैं (.srt + .txt)।\n"
+            "\n"
             "4. कुकीज़ और अपडेट:\n"
             "   • केवल आयु-प्रतिबंधित/निजी वीडियो के लिए कुकीज़ में ब्राउज़र चुनें।\n"
-            "   • यदि YouTube में बदलाव हो, तो विकल्प -> 'yt-dlp अपडेट करें' खोलें।"
+            "   • यदि YouTube में बदलाव हो, तो विकल्प -> 'yt-dlp अपडेट करें' खोलें।\n"
+            "\n"
+            "   • अतिरिक्त MPV शॉर्टकट: i/Shift+I (स्टैट्स), Shift+T (हमेशा ऊपर), [ / ] / Backspace (गति),\n"
+            "     . / , (फ़्रेम), s/S (स्क्रीनशॉट), #/j/z/x (ऑडियो/सब्स/सिंक), 1-8 (रंग), d (डीइंटरलेस),\n"
+            "     PgUp/PgDn (अध्याय/SponsorBlock).\n"
+            "   • yt-dlp के ज़रिए 1,000+ साइट्स समर्थित (Twitch, SoundCloud, Vimeo, Reddit...)."
         ),
         "opts_title": "विकल्प",
         "opts_heading": "इतिहास और प्लेबैक",
@@ -750,6 +847,7 @@ GUI_STRINGS = {
         "dl_br_192": "192 kbps (मानक)",
         "dl_br_128": "128 kbps (कम आकार)",
         "dl_audio_thumb": "आधिकारिक कवर आर्ट एम्बेड करें",
+        "dl_audio_embed_lyrics": "मेटाडेटा में बोल एम्बेड करें (LRCLIB)",
         "dl_audio_split": "ट्रैक/अध्यायों में विभाजित करें (--split-chapters)",
         "dl_busy": "एक डाउनलोड या उपशीर्षक निष्कर्षण पहले से चल रहा है।",
         "dl_starting": "डाउनलोड शुरू हो रहा है ({count} आइटम)...",
@@ -782,6 +880,17 @@ GUI_STRINGS = {
         "err_loadlibrary": "yt-dlp.exe लोड नहीं हो सका (सिस्टम DLL अनुपस्थित)। आधिकारिक yt-dlp.exe के लिए Windows 8.1/10/11 (या Win 7 SP1 पर VxKex / VxKex NEXT) आवश्यक है।",
     },
     "ar": {
+        "opts_minimize_tray": "تصغير إلى علبة النظام (System Tray)",
+        "tray_restore": "استعادة YT-CLI",
+        "tray_exit": "خروج",
+        "spotify_loading": "جاري تحميل مقاطع Spotify العامة...",
+        "spotify_empty": "تعذرت قراءة المقاطع العامة من رابط Spotify هذا.",
+        "iptv_last_title": "قائمة IPTV",
+        "iptv_last_prompt": "تحميل آخر قائمة IPTV؟\n({src})\n\n[نعم] آخر قائمة  |  [لا] اختيار ملف .m3u",
+        "iptv_btn": "IPTV",
+        "iptv_pick_title": "فتح قائمة IPTV (.m3u / .m3u8)",
+        "iptv_loading": "جاري تحميل قائمة IPTV / M3U...",
+        "iptv_empty": "لم يتم العثور على قنوات صالحة في القائمة.",
         "title": "YT-CLI",
         "subtitle": "عميل وسائط خفيف للغاية",
         "theme_light": "☀ الوضع الفاتح",
@@ -817,6 +926,10 @@ GUI_STRINGS = {
         "ready": "جاهز.",
         "sponsorblock": "تخطي الرعاة (SponsorBlock)",
         "sb_mark_mpv": "وضع علامة على مقاطع SponsorBlock كفصول في MPV",
+        "opts_normalize_audio": "توازن مستوى الصوت تلقائيًا (--af=dynaudnorm)",
+        "opts_pip_mode": "مشغل عائم بدون حدود (--ontop --no-border)",
+        "opts_record_stream": "تسجيل البث أثناء المشاهدة (--stream-record .ts)",
+        "opts_lyrics_audio": "جلب كلمات الأغاني المتزامنة في وضع الصوت (LRCLIB)",
         "open_channel": "عرض فيديوهات هذه القناة",
         "open_folder": "فتح",
         "downloads": "التنزيلات",
@@ -875,20 +988,29 @@ GUI_STRINGS = {
             "1. البحث وقوائم التشغيل والانتقال للقناة:\n"
             "   • اكتب كلمات البحث أو رابط فيديو/قائمة أو @قناة (مثل @kennyw).\n"
             "   • الصق رابط قائمة تشغيل واضغط بحث أو Enter لعرض فيديوهاتها.\n"
-            "   • انقر بالزر الأيمن على أي نتيجة لعرض فيديوهات تلك القناة.\n\n"
+            "   • انقر بالزر الأيمن على أي نتيجة لعرض فيديوهات تلك القناة.\n"
+            "\n"
             "2. أزرار التحكم بالتشغيل:\n"
             "   • انقر مرتين أو اضغط Enter على النتيجة لتشغيل الفيديو.\n"
             "   • داخل MPV: مسافة (إيقاف مؤقت)، الأسهم (تقديم/تأخير)، F (ملء الشاشة)،\n"
-            "     9/0 (الصوت)، L (تكرار الصوت)، Q (خروج وحفظ الموضع).\n\n"
+            "     9/0 (الصوت)، L (تكرار الصوت)، Q (خروج وحفظ الموضع).\n"
+            "\n"
             "3. التنزيل والاقتطاع والمجلد:\n"
             "   • في خيارات MP4/الصوت اختر الدقة ومعدل الإطارات والصيغة.\n"
             "   • يقبل الاقتطاع صيغة HH:MM:SS أو MM:SS (مثل 00:01:30 إلى 00:05:00).\n"
             "   • اضغط 'التنزيلات' لتشغيل الملفات المكتملة أو استئناف المتوقفة أو حذفها.\n"
             "   • اضغط 'فتح' بجانب استعراض لفتح مجلد الحفظ.\n"
-            "   • تُجلب الترجمة بلغة الواجهة النشطة (.srt + .txt).\n\n"
+            "   • تُجلب الترجمة بلغة الواجهة النشطة (.srt + .txt).\n"
+            "\n"
             "4. الكوكيز والتحديثات:\n"
             "   • اختر متصفحك في الكوكيز فقط للفيديوهات المقيدة أو الخاصة.\n"
-            "   • إذا تغير نظام YouTube، افتح خيارات -> 'تحديث yt-dlp'."
+            "   • إذا تغير نظام YouTube، افتح خيارات -> 'تحديث yt-dlp'.\n"
+            "\n"
+            "   • اختصارات MPV إضافية: i/Shift+I (إحصائيات)، Shift+T (دائمًا في الأعلى)،\n"
+            "     [ / ] / Backspace (السرعة)، . / , (إطار بإطار)، s/S (لقطة شاشة)،\n"
+            "     #/j/z/x (الصوت/الترجمة/المزامنة)، 1-8 (الألوان)، d (إزالة التشابك)،\n"
+            "     PgUp/PgDn (الفصول/SponsorBlock).\n"
+            "   • يدعم أكثر من 1,000 موقع عبر yt-dlp (Twitch، SoundCloud، Vimeo، Reddit...)."
         ),
         "opts_title": "خيارات",
         "opts_heading": "السجل والتشغيل",
@@ -940,6 +1062,7 @@ GUI_STRINGS = {
         "dl_br_192": "192 kbps (قياسي)",
         "dl_br_128": "128 kbps (توفير المساحة)",
         "dl_audio_thumb": "تضمين الغلاف الرسمي في الملف",
+        "dl_audio_embed_lyrics": "تضمين الكلمات في البيانات الوصفية (LRCLIB)",
         "dl_audio_split": "تقسيم المسارات/الفصول (--split-chapters)",
         "dl_busy": "يوجد تنزيل أو استخراج ترجمة قيد التنفيذ بالفعل.",
         "dl_starting": "جارٍ بدء التنزيل ({count} عنصر)...",
@@ -972,6 +1095,17 @@ GUI_STRINGS = {
         "err_loadlibrary": "تعذر تحميل yt-dlp.exe (ملف DLL مفقود). يتطلب yt-dlp.exe الرسمي Windows 8.1/10/11 أو موسّع API مثل VxKex على Windows 7 SP1.",
     },
     "pt": {
+        "opts_minimize_tray": "Minimizar para a bandeja do sistema (System Tray)",
+        "tray_restore": "Restaurar YT-CLI",
+        "tray_exit": "Sair",
+        "spotify_loading": "Carregando faixas públicas do Spotify...",
+        "spotify_empty": "Não foi possível ler faixas públicas desse link do Spotify.",
+        "iptv_last_title": "Lista IPTV",
+        "iptv_last_prompt": "Carregar a última lista IPTV?\n({src})\n\n[Sim] Última lista  |  [Não] Escolher arquivo .m3u",
+        "iptv_btn": "IPTV",
+        "iptv_pick_title": "Abrir lista IPTV (.m3u / .m3u8)",
+        "iptv_loading": "Carregando lista IPTV / M3U...",
+        "iptv_empty": "Nenhum canal válido encontrado na lista M3U.",
         "title": "YT-CLI",
         "subtitle": "Cliente Multimédia Ultraleve",
         "theme_light": "☀ Modo Claro",
@@ -1007,6 +1141,10 @@ GUI_STRINGS = {
         "ready": "Pronto.",
         "sponsorblock": "Pular patrocinadores (SponsorBlock)",
         "sb_mark_mpv": "Marcar segmentos SponsorBlock como capítulos no MPV",
+        "opts_normalize_audio": "Nivelar volume automaticamente (--af=dynaudnorm)",
+        "opts_pip_mode": "Mini-player flutuante sem bordas (--ontop --no-border)",
+        "opts_record_stream": "Gravar stream ao reproduzir (--stream-record .ts)",
+        "opts_lyrics_audio": "Buscar letras sincronizadas no modo Áudio (LRCLIB)",
         "open_channel": "Ver vídeos deste canal",
         "open_folder": "Abrir",
         "downloads": "Downloads",
@@ -1065,21 +1203,30 @@ GUI_STRINGS = {
             "1. Pesquisa, Playlists e Ir para o Canal:\n"
             "   • Digite palavras-chave, link de vídeo/playlist ou @canal (ex.: @kennyw).\n"
             "   • Cole uma URL de playlist e clique em Pesquisar ou Enter para listar os vídeos.\n"
-            "   • Clique com o botão direito em qualquer resultado para ver vídeos desse canal.\n\n"
+            "   • Clique com o botão direito em qualquer resultado para ver vídeos desse canal.\n"
+            "\n"
             "2. Controles de Reprodução:\n"
             "   • Clique duas vezes ou pressione Enter em um resultado para reproduzir.\n"
             "   • No MPV: Espaço (Pausa), Setas (Avançar/Retroceder), F (Tela cheia),\n"
-            "     9/0 (Volume), L (Repetir em áudio), Q (Sair e salvar posição).\n\n"
+            "     9/0 (Volume), L (Repetir em áudio), Q (Sair e salvar posição).\n"
+            "\n"
             "3. Downloads, Recorte e Pasta:\n"
             "   • Em Opções de MP4/Áudio escolha resolução, FPS e formato.\n"
             "   • O recorte aceita HH:MM:SS ou MM:SS (ex.: 00:01:30 até 00:05:00).\n"
             "   • Clique em 'Downloads' para reproduzir, retomar interrompidos ou excluir.\n"
             "   • Clique em 'Abrir' ao lado de Procurar para abrir sua pasta de destino.\n"
-            "   • As legendas são baixadas no idioma ativo da interface (.srt + .txt).\n\n"
+            "   • As legendas são baixadas no idioma ativo da interface (.srt + .txt).\n"
+            "\n"
             "4. Cookies e Atualizações:\n"
             "   • Selecione seu navegador em Cookies apenas para vídeos restritos/privados.\n"
             "   • Se o YouTube mudar algo, abra Opções -> 'Atualizar yt-dlp'\n"
-            "     (ou substitua bin/yt-dlp.exe) sem precisar reinstalar o YT-CLI."
+            "     (ou substitua bin/yt-dlp.exe) sem precisar reinstalar o YT-CLI.\n"
+            "\n"
+            "   • Mais atalhos MPV: i/Shift+I (Estatísticas), Shift+T (Sempre no topo),\n"
+            "     [ / ] / Backspace (Velocidade), . / , (Quadro a quadro), s/S (Captura),\n"
+            "     #/j/z/x (Áudio/Legendas/Sinc), 1-8 (Cor), d (Desentrelaçar),\n"
+            "     PgUp/PgDn (Capítulos/SponsorBlock).\n"
+            "   • +1.000 sites compatíveis via yt-dlp (Twitch, SoundCloud, Vimeo, Reddit...)."
         ),
         "opts_title": "Opções",
         "opts_heading": "Histórico e Reprodução",
@@ -1131,6 +1278,7 @@ GUI_STRINGS = {
         "dl_br_192": "192 kbps (Padrão)",
         "dl_br_128": "128 kbps (Compacto)",
         "dl_audio_thumb": "Incorporar capa oficial no arquivo",
+        "dl_audio_embed_lyrics": "Incorporar letra nos metadados (LRCLIB)",
         "dl_audio_split": "Dividir faixas/capítulos (--split-chapters)",
         "dl_busy": "Já há um download ou extração de legendas em andamento.",
         "dl_starting": "Iniciando download ({count} itens)...",
@@ -1163,6 +1311,17 @@ GUI_STRINGS = {
         "err_loadlibrary": "Não foi possível carregar yt-dlp.exe (DLL ausente). O yt-dlp.exe oficial requer Windows 8.1/10/11 (ou extensor como VxKex / VxKex NEXT no Windows 7 SP1).",
     },
     "fr": {
+        "opts_minimize_tray": "Réduire dans la zone de notification (System Tray)",
+        "tray_restore": "Restaurer YT-CLI",
+        "tray_exit": "Quitter",
+        "spotify_loading": "Chargement des titres publics Spotify...",
+        "spotify_empty": "Impossible de lire les titres publics depuis ce lien Spotify.",
+        "iptv_last_title": "Liste IPTV",
+        "iptv_last_prompt": "Charger la dernière liste IPTV ?\n({src})\n\n[Oui] Dernière liste  |  [Non] Choisir un fichier .m3u",
+        "iptv_btn": "IPTV",
+        "iptv_pick_title": "Ouvrir une liste IPTV (.m3u / .m3u8)",
+        "iptv_loading": "Chargement de la liste IPTV / M3U...",
+        "iptv_empty": "Aucune chaîne valide trouvée dans la liste M3U.",
         "title": "YT-CLI",
         "subtitle": "Client Multimédia Ultraléger",
         "theme_light": "☀ Mode Clair",
@@ -1198,6 +1357,10 @@ GUI_STRINGS = {
         "ready": "Prêt.",
         "sponsorblock": "Ignorer les sponsors (SponsorBlock)",
         "sb_mark_mpv": "Marquer les segments SponsorBlock comme chapitres dans MPV",
+        "opts_normalize_audio": "Normaliser le volume automatiquement (--af=dynaudnorm)",
+        "opts_pip_mode": "Mini-lecteur flottant sans bordure (--ontop --no-border)",
+        "opts_record_stream": "Enregistrer le flux en direct (--stream-record .ts)",
+        "opts_lyrics_audio": "Rechercher les paroles synchronisées en mode Audio (LRCLIB)",
         "open_channel": "Voir les vidéos de cette chaîne",
         "open_folder": "Ouvrir",
         "downloads": "Téléchargements",
@@ -1256,20 +1419,29 @@ GUI_STRINGS = {
             "1. Recherche, Playlists et Accès à une Chaîne :\n"
             "   • Saisissez des mots-clés, un lien vidéo/playlist ou @chaîne (ex. @kennyw).\n"
             "   • Collez une URL de playlist et cliquez sur Rechercher/Entrée.\n"
-            "   • Faites un clic droit sur un résultat pour voir les vidéos de cette chaîne.\n\n"
+            "   • Faites un clic droit sur un résultat pour voir les vidéos de cette chaîne.\n"
+            "\n"
             "2. Contrôles de lecture :\n"
             "   • Double-cliquez ou appuyez sur Entrée pour lire la vidéo.\n"
             "   • Dans MPV : Espace (Pause), Flèches (Avancer/Reculer), F (Plein écran),\n"
-            "     9/0 (Volume), L (Boucle audio), Q (Quitter et mémoriser).\n\n"
+            "     9/0 (Volume), L (Boucle audio), Q (Quitter et mémoriser).\n"
+            "\n"
             "3. Téléchargements, Découpage et Dossier :\n"
             "   • Dans les options MP4/Audio choisissez qualité, FPS et format.\n"
             "   • Le découpage accepte HH:MM:SS ou MM:SS (ex. 00:01:30 à 00:05:00).\n"
             "   • Cliquez sur 'Téléchargements' pour lire, reprendre ou supprimer.\n"
             "   • Cliquez sur 'Ouvrir' à côté de Parcourir pour ouvrir le dossier cible.\n"
-            "   • Les sous-titres sont récupérés dans la langue de l'interface (.srt + .txt).\n\n"
+            "   • Les sous-titres sont récupérés dans la langue de l'interface (.srt + .txt).\n"
+            "\n"
             "4. Cookies et Mises à jour :\n"
             "   • Sélectionnez votre navigateur dans Cookies uniquement si nécessaire.\n"
-            "   • Si YouTube change, ouvrez Options -> 'Mettre à jour yt-dlp'."
+            "   • Si YouTube change, ouvrez Options -> 'Mettre à jour yt-dlp'.\n"
+            "\n"
+            "   • Plus de raccourcis MPV : i/Shift+I (Stats), Shift+T (Toujours au-dessus),\n"
+            "     [ / ] / Backspace (Vitesse), . / , (Image par image), s/S (Capture),\n"
+            "     #/j/z/x (Audio/Sous-titres/Sync), 1-8 (Couleurs), d (Désentrelacer),\n"
+            "     PgUp/PgDn (Chapitres/SponsorBlock).\n"
+            "   • +1 000 sites compatibles via yt-dlp (Twitch, SoundCloud, Vimeo, Reddit...)."
         ),
         "opts_title": "Options",
         "opts_heading": "Historique et Lecture",
@@ -1321,6 +1493,7 @@ GUI_STRINGS = {
         "dl_br_192": "192 kbps (Standard)",
         "dl_br_128": "128 kbps (Léger)",
         "dl_audio_thumb": "Intégrer la pochette officielle",
+        "dl_audio_embed_lyrics": "Intégrer les paroles aux métadonnées (LRCLIB)",
         "dl_audio_split": "Diviser par pistes/chapitres (--split-chapters)",
         "dl_busy": "Un téléchargement ou une extraction est déjà en cours.",
         "dl_starting": "Démarrage du téléchargement ({count} élément(s))...",
@@ -1353,6 +1526,17 @@ GUI_STRINGS = {
         "err_loadlibrary": "Impossible de charger yt-dlp.exe (DLL système manquante). L'exécutable officiel requiert Windows 8.1/10/11 ou VxKex sous Windows 7 SP1.",
     },
     "de": {
+        "opts_minimize_tray": "In die Taskleiste / System Tray minimieren",
+        "tray_restore": "YT-CLI wiederherstellen",
+        "tray_exit": "Beenden",
+        "spotify_loading": "Öffentliche Spotify-Titel werden geladen...",
+        "spotify_empty": "Öffentliche Titel konnten von diesem Spotify-Link nicht gelesen werden.",
+        "iptv_last_title": "IPTV-Playlist",
+        "iptv_last_prompt": "Letzte IPTV-Playlist laden?\n({src})\n\n[Ja] Letzte Liste  |  [Nein] .m3u-Datei wählen",
+        "iptv_btn": "IPTV",
+        "iptv_pick_title": "IPTV-Playlist öffnen (.m3u / .m3u8)",
+        "iptv_loading": "IPTV- / M3U-Playlist wird geladen...",
+        "iptv_empty": "Keine gültigen Kanäle in der M3U-Liste gefunden.",
         "title": "YT-CLI",
         "subtitle": "Ultraleichter Multimedia-Client",
         "theme_light": "☀ Heller Modus",
@@ -1388,6 +1572,10 @@ GUI_STRINGS = {
         "ready": "Bereit.",
         "sponsorblock": "Sponsoren überspringen (SponsorBlock)",
         "sb_mark_mpv": "SponsorBlock-Segmente in MPV als Kapitel markieren",
+        "opts_normalize_audio": "Lautstärke automatisch angleichen (--af=dynaudnorm)",
+        "opts_pip_mode": "Rahmenloser schwebender Mini-Player (--ontop --no-border)",
+        "opts_record_stream": "Stream während der Wiedergabe aufnehmen (--stream-record .ts)",
+        "opts_lyrics_audio": "Synchronisierte Liedtexte im Audio-Modus laden (LRCLIB)",
         "open_channel": "Videos dieses Kanals ansehen",
         "open_folder": "Öffnen",
         "downloads": "Downloads",
@@ -1446,20 +1634,29 @@ GUI_STRINGS = {
             "1. Suche, Playlists & Kanalwechsel:\n"
             "   • Gib Suchbegriffe, Video-/Playlist-URL oder @Kanal ein (z. B. @kennyw).\n"
             "   • Playlist-URL einfügen und Suche/Enter drücken, um Videos zu laden.\n"
-            "   • Rechtsklick auf ein Ergebnis zeigt Videos dieses Kanals.\n\n"
+            "   • Rechtsklick auf ein Ergebnis zeigt Videos dieses Kanals.\n"
+            "\n"
             "2. Wiedergabesteuerung:\n"
             "   • Doppelklick oder Enter auf ein Ergebnis startet die Wiedergabe.\n"
             "   • In MPV: Leertaste (Pause), Pfeiltasten (Spulen), F (Vollbild),\n"
-            "     9/0 (Lautstärke), L (Audio-Schleife), Q (Beenden & Position merken).\n\n"
+            "     9/0 (Lautstärke), L (Audio-Schleife), Q (Beenden & Position merken).\n"
+            "\n"
             "3. Downloads, Schnitt & Ordner:\n"
             "   • Unter MP4/Audio-Optionen Qualität, FPS und Format wählen.\n"
             "   • Zeitschnitt akzeptiert HH:MM:SS oder MM:SS (z. B. 00:01:30 bis 00:05:00).\n"
             "   • Über 'Downloads' fertige Dateien abspielen, fortsetzen oder löschen.\n"
             "   • Klicke neben Durchsuchen auf 'Öffnen', um den Zielordner zu öffnen.\n"
-            "   • Untertitel werden in der aktiven Oberflächensprache geladen (.srt + .txt).\n\n"
+            "   • Untertitel werden in der aktiven Oberflächensprache geladen (.srt + .txt).\n"
+            "\n"
             "4. Cookies & Updates:\n"
             "   • Cookies nur bei altersbeschränkten oder privaten Videos wählen.\n"
-            "   • Bei YouTube-Änderungen Optionen -> 'yt-dlp aktualisieren' öffnen."
+            "   • Bei YouTube-Änderungen Optionen -> 'yt-dlp aktualisieren' öffnen.\n"
+            "\n"
+            "   • Weitere MPV-Kürzel: i/Shift+I (Statistik), Shift+T (Immer im Vordergrund),\n"
+            "     [ / ] / Backspace (Tempo), . / , (Einzelbild), s/S (Screenshot),\n"
+            "     #/j/z/x (Audio/Untertitel/Sync), 1-8 (Farbe), d (Deinterlace),\n"
+            "     PgUp/PgDn (Kapitel/SponsorBlock).\n"
+            "   • 1.000+ Websites via yt-dlp unterstützt (Twitch, SoundCloud, Vimeo, Reddit...)."
         ),
         "opts_title": "Optionen",
         "opts_heading": "Verlauf & Wiedergabe",
@@ -1511,6 +1708,7 @@ GUI_STRINGS = {
         "dl_br_192": "192 kbps (Standard)",
         "dl_br_128": "128 kbps (Platzsparend)",
         "dl_audio_thumb": "Offizielles Cover einbetten",
+        "dl_audio_embed_lyrics": "Liedtext in Metadaten einbetten (LRCLIB)",
         "dl_audio_split": "Nach Titeln/Kapiteln teilen (--split-chapters)",
         "dl_busy": "Es läuft bereits ein Download oder eine Untertitel-Extraktion.",
         "dl_starting": "Starte Download ({count} Elemente)...",
@@ -1543,6 +1741,17 @@ GUI_STRINGS = {
         "err_loadlibrary": "yt-dlp.exe konnte nicht geladen werden (System-DLL fehlt). Erfordert Windows 8.1/10/11 oder VxKex unter Windows 7 SP1.",
     },
     "ru": {
+        "opts_minimize_tray": "Сворачивать в системный трей (System Tray)",
+        "tray_restore": "Развернуть YT-CLI",
+        "tray_exit": "Выход",
+        "spotify_loading": "Загрузка публичных треков Spotify...",
+        "spotify_empty": "Не удалось прочитать публичные треки по этой ссылке Spotify.",
+        "iptv_last_title": "Плейлист IPTV",
+        "iptv_last_prompt": "Загрузить последний плейлист IPTV?\n({src})\n\n[Да] Последний  |  [Нет] Выбрать файл .m3u",
+        "iptv_btn": "IPTV",
+        "iptv_pick_title": "Открыть плейлист IPTV (.m3u / .m3u8)",
+        "iptv_loading": "Загрузка плейлиста IPTV / M3U...",
+        "iptv_empty": "В списке M3U не найдено рабочих каналов.",
         "title": "YT-CLI",
         "subtitle": "Сверхлегкий мультимедиа клиент",
         "theme_light": "☀ Светлая тема",
@@ -1578,6 +1787,10 @@ GUI_STRINGS = {
         "ready": "Готово.",
         "sponsorblock": "Пропускать рекламу (SponsorBlock)",
         "sb_mark_mpv": "Отмечать сегменты SponsorBlock как главы в MPV",
+        "opts_normalize_audio": "Автовыравнивание громкости (--af=dynaudnorm)",
+        "opts_pip_mode": "Плавающий мини-плеер без рамок (--ontop --no-border)",
+        "opts_record_stream": "Записывать поток при просмотре (--stream-record .ts)",
+        "opts_lyrics_audio": "Искать синхронизированные тексты песен в аудиорежиме (LRCLIB)",
         "open_channel": "Видео этого канала",
         "open_folder": "Открыть",
         "downloads": "Загрузки",
@@ -1636,20 +1849,29 @@ GUI_STRINGS = {
             "1. Поиск, плейлисты и переход на канал:\n"
             "   • Введите ключевые слова, ссылку на видео/плейлист или @канал (напр. @kennyw).\n"
             "   • Вставьте URL плейлиста и нажмите Поиск или Enter для списка видео.\n"
-            "   • Нажмите ПКМ по результату, чтобы открыть видео этого канала.\n\n"
+            "   • Нажмите ПКМ по результату, чтобы открыть видео этого канала.\n"
+            "\n"
             "2. Управление воспроизведением:\n"
             "   • Двойной клик или Enter запускают воспроизведение.\n"
             "   • В MPV: Пробел (Пауза), Стрелки (Перемотка), F (Полный экран),\n"
-            "     9/0 (Громкость), L (Повтор аудио), Q (Выход и сохранение позиции).\n\n"
+            "     9/0 (Громкость), L (Повтор аудио), Q (Выход и сохранение позиции).\n"
+            "\n"
             "3. Загрузки, обрезка и папка:\n"
             "   • В опциях MP4/Аудио выберите качество, FPS и формат.\n"
             "   • Обрезка принимает ЧЧ:ММ:СС или ММ:СС (напр. 00:01:30 до 00:05:00).\n"
             "   • Нажмите 'Загрузки', чтобы открыть готовые, докачать или удалить.\n"
             "   • Нажмите 'Открыть' рядом с Обзором для открытия папки сохранения.\n"
-            "   • Субтитры скачиваются на языке интерфейса (.srt + .txt).\n\n"
+            "   • Субтитры скачиваются на языке интерфейса (.srt + .txt).\n"
+            "\n"
             "4. Cookies и обновления:\n"
             "   • Выбирайте браузер в Cookies только для приватных/18+ видео.\n"
-            "   • При изменениях на YouTube откройте Опции -> 'Обновить yt-dlp'."
+            "   • При изменениях на YouTube откройте Опции -> 'Обновить yt-dlp'.\n"
+            "\n"
+            "   • Другие клавиши MPV: i/Shift+I (Статистика), Shift+T (Поверх всех окон),\n"
+            "     [ / ] / Backspace (Скорость), . / , (Покадрово), s/S (Скриншот),\n"
+            "     #/j/z/x (Звук/Субтитры/Синхр.), 1-8 (Цвет), d (Деинтерлейсинг),\n"
+            "     PgUp/PgDn (Главы/SponsorBlock).\n"
+            "   • Поддержка 1000+ сайтов через yt-dlp (Twitch, SoundCloud, Vimeo, Reddit...)."
         ),
         "opts_title": "Опции",
         "opts_heading": "История и воспроизведение",
@@ -1701,6 +1923,7 @@ GUI_STRINGS = {
         "dl_br_192": "192 kbps (Стандарт)",
         "dl_br_128": "128 kbps (Компактный)",
         "dl_audio_thumb": "Встроить официальную обложку",
+        "dl_audio_embed_lyrics": "Встроить текст в метаданные (LRCLIB)",
         "dl_audio_split": "Разбить на треки/главы (--split-chapters)",
         "dl_busy": "Загрузка или извлечение субтитров уже выполняется.",
         "dl_starting": "Запуск загрузки ({count} шт.)...",
@@ -1733,6 +1956,17 @@ GUI_STRINGS = {
         "err_loadlibrary": "Не удалось загрузить yt-dlp.exe (отсутствует системная DLL). Требуется Windows 8.1/10/11 или VxKex для Windows 7 SP1.",
     },
     "ja": {
+        "opts_minimize_tray": "システムトレイに最小化 (System Tray)",
+        "tray_restore": "YT-CLI を復元",
+        "tray_exit": "終了",
+        "spotify_loading": "Spotify の公開トラックを読み込み中...",
+        "spotify_empty": "この Spotify リンクから公開トラックを読み取れませんでした。",
+        "iptv_last_title": "IPTV リスト",
+        "iptv_last_prompt": "前回の IPTV リストを読み込みますか？\n({src})\n\n[はい] 前回のリスト  |  [いいえ] .m3u ファイル選択",
+        "iptv_btn": "IPTV",
+        "iptv_pick_title": "IPTV プレイリストを開く (.m3u / .m3u8)",
+        "iptv_loading": "IPTV / M3U リストを読み込み中...",
+        "iptv_empty": "M3U リストに有効なチャンネルが見つかりません。",
         "title": "YT-CLI",
         "subtitle": "超軽量マルチメディアクライアント",
         "theme_light": "☀ ライトモード",
@@ -1768,6 +2002,10 @@ GUI_STRINGS = {
         "ready": "準備完了。",
         "sponsorblock": "スポンサーをスキップ (SponsorBlock)",
         "sb_mark_mpv": "MPV で SponsorBlock 区間をチャプターとしてマーク",
+        "opts_normalize_audio": "音量を自動均一化 (--af=dynaudnorm)",
+        "opts_pip_mode": "枠なし最前面ミニプレーヤー (--ontop --no-border)",
+        "opts_record_stream": "視聴中にストリームを録画 (--stream-record .ts)",
+        "opts_lyrics_audio": "音声モードで同期歌詞を取得 (LRCLIB)",
         "open_channel": "このチャンネルの動画を見る",
         "open_folder": "開く",
         "downloads": "ダウンロード",
@@ -1826,20 +2064,29 @@ GUI_STRINGS = {
             "1. 検索・プレイリスト・チャンネル移動:\n"
             "   • キーワード、動画/プレイリストURL、または @チャンネル を入力（例: @kennyw）。\n"
             "   • プレイリストURLを貼り付けて「検索」または Enter で一覧表示できます。\n"
-            "   • 結果を右クリックすると、そのチャンネルの動画一覧に移動できます。\n\n"
+            "   • 結果を右クリックすると、そのチャンネルの動画一覧に移動できます。\n"
+            "\n"
             "2. 再生操作:\n"
             "   • 結果をダブルクリックまたは Enter で動画を再生します。\n"
             "   • MPV内: Space（一時停止）、左右キー（シーク）、F（全画面）、\n"
-            "     9/0（音量）、L（音声ループ）、Q（終了して位置を保存）。\n\n"
+            "     9/0（音量）、L（音声ループ）、Q（終了して位置を保存）。\n"
+            "\n"
             "3. ダウンロード・切り抜き・保存先:\n"
             "   • MP4/音声オプションで解像度、FPS、形式を選択できます。\n"
             "   • 時間切り抜きは HH:MM:SS または MM:SS 形式です（例: 00:01:30〜00:05:00）。\n"
             "   • 「ダウンロード」から完了ファイルの再生・途中再開・削除が可能です。\n"
             "   • 「参照」の隣の「開く」で保存先フォルダを開けます。\n"
-            "   • 字幕は現在のUI言語で取得されます（.srt + .txt）。\n\n"
+            "   • 字幕は現在のUI言語で取得されます（.srt + .txt）。\n"
+            "\n"
             "4. Cookies と更新:\n"
             "   • 年齢制限や限定動画のみブラウザの Cookies を選択してください。\n"
-            "   • YouTube側の仕様変更時は 設定 ->「yt-dlp を更新」を実行してください。"
+            "   • YouTube側の仕様変更時は 設定 ->「yt-dlp を更新」を実行してください。\n"
+            "\n"
+            "   • 追加の MPV ショートカット: i/Shift+I (統計), Shift+T (常に手前),\n"
+            "     [ / ] / Backspace (再生速度), . / , (コマ送り), s/S (スクショ),\n"
+            "     #/j/z/x (音声/字幕/同期), 1-8 (画質色調), d (インターレース解除),\n"
+            "     PgUp/PgDn (チャプター/SponsorBlock)。\n"
+            "   • yt-dlp 経由で 1,000+ サイトに対応 (Twitch, SoundCloud, Vimeo, Reddit...)。"
         ),
         "opts_title": "設定",
         "opts_heading": "履歴と再生",
@@ -1891,6 +2138,7 @@ GUI_STRINGS = {
         "dl_br_192": "192 kbps（標準）",
         "dl_br_128": "128 kbps（軽量）",
         "dl_audio_thumb": "公式カバーアートを埋め込む",
+        "dl_audio_embed_lyrics": "メタデータに歌詞を埋め込む (LRCLIB)",
         "dl_audio_split": "トラック/チャプターごとに分割 (--split-chapters)",
         "dl_busy": "ダウンロードまたは字幕抽出がすでに進行中です。",
         "dl_starting": "ダウンロード開始（{count} 件）...",
