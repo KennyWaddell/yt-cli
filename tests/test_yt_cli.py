@@ -506,6 +506,39 @@ class TestYtCliSuite(unittest.TestCase):
             "https://www.youtube.com/@MiCanal/search?query=rock+%26+pop",
         )
 
+    def test_tls_certifi_search_cancel_and_options_ui_guards(self):
+        """Win7 usa certifi vía _urlopen_tls, búsquedas activan Detener y Opciones retiene StringVar."""
+        wf_path = os.path.join(REPO_ROOT, ".github/workflows/build-windows.yml")
+        with open(wf_path, "r", encoding="utf-8") as f:
+            wf_src = f.read()
+        self.assertIn("certifi", wf_src)
+
+        with open(os.path.join(WINDOWS_DIR, "yt_cli_gui.py"), "r", encoding="utf-8") as f:
+            gui_src = f.read()
+        self.assertIn("def _urlopen_tls", gui_src)
+        self.assertEqual(gui_src.count("urllib.request.urlopen("), 1)
+        self.assertIn("dialog._var_lyrics_mode = var_lyrics_mode", gui_src)
+        self.assertIn("cb_lyrics_mode.current(lyr_cur_idx)", gui_src)
+        self.assertIn('"--no-border"', gui_src)
+
+        stub = self._make_worker_stub(tempfile.gettempdir())
+        stub.mpv_process = None
+        stub.search_process = mock.MagicMock()
+        stub.active_process = None
+        stub._is_searching = True
+        stub.btn_search = mock.MagicMock()
+        stub.btn_cancel = mock.MagicMock()
+        stub.btn_dl_video = mock.MagicMock()
+        stub.btn_dl_audio = mock.MagicMock()
+        stub.btn_extract_subs = mock.MagicMock()
+        stub.prog_bar = mock.MagicMock()
+        stub.status_var = mock.MagicMock()
+        with mock.patch.object(yt_cli_gui, "terminate_process_tree") as mock_term:
+            stub.cancel_process()
+        mock_term.assert_called_once()
+        self.assertIsNone(stub.search_process)
+        self.assertFalse(stub._is_searching)
+
 
 if __name__ == "__main__":
     unittest.main()

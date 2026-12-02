@@ -17,10 +17,23 @@ import re
 import shutil
 import tempfile
 import webbrowser
+import ssl
 import urllib.request
 from urllib.parse import urlparse, parse_qs, quote, quote_plus
 import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
+
+try:
+    import certifi
+except ImportError:
+    certifi = None
+
+
+def _urlopen_tls(req, timeout=10):
+    """Abre peticiones HTTPS usando el bundle certifi (necesario en Windows 7 SP1 sin root CAs)."""
+    cafile = certifi.where() if certifi is not None else None
+    ctx = ssl.create_default_context(cafile=cafile) if cafile else ssl.create_default_context()
+    return urllib.request.urlopen(req, timeout=timeout, context=ctx)
 
 from locales_data import LANG_OPTIONS, GUI_STRINGS
 
@@ -142,7 +155,7 @@ def fetch_lrclib_lyrics(title, artist_hint="", duration_hint=None):
     for url, is_search in urls:
         try:
             req = urllib.request.Request(url, headers={"User-Agent": ua})
-            with urllib.request.urlopen(req, timeout=6) as resp:
+            with _urlopen_tls(req, timeout=6) as resp:
                 data = json.loads(resp.read().decode("utf-8", errors="ignore"))
             items = data if isinstance(data, list) else [data]
             for item in items:
@@ -336,7 +349,7 @@ def resolve_ytsearch_fast(ytsearch_ref):
     url = "https://www.youtube.com/results?search_query=" + quote_plus(q)
     try:
         req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-        html = urllib.request.urlopen(req, timeout=6).read().decode("utf-8", errors="ignore")
+        html = _urlopen_tls(req, timeout=6).read().decode("utf-8", errors="ignore")
         m = re.search(r'"videoId":"([A-Za-z0-9_-]{11})"', html)
         if m:
             return f"https://www.youtube.com/watch?v={m.group(1)}"
@@ -1608,7 +1621,7 @@ class YtCliGUI:
         try:
             if clean_src.lower().startswith(("http://", "https://")):
                 req = urllib.request.Request(clean_src, headers={"User-Agent": "YT-CLI/1.8"})
-                with urllib.request.urlopen(req, timeout=10) as resp:
+                with _urlopen_tls(req, timeout=10) as resp:
                     content = resp.read(5 * 1024 * 1024).decode("utf-8", errors="ignore")
             elif os.path.isfile(clean_src):
                 with open(clean_src, "r", encoding="utf-8", errors="ignore") as f:
@@ -1644,7 +1657,7 @@ class YtCliGUI:
         embed_url = f"https://open.spotify.com/embed/{kind}/{sid}"
         try:
             req = urllib.request.Request(embed_url, headers={"User-Agent": "Mozilla/5.0"})
-            with urllib.request.urlopen(req, timeout=10) as resp:
+            with _urlopen_tls(req, timeout=10) as resp:
                 html = resp.read(5 * 1024 * 1024).decode("utf-8", errors="ignore")
             items = parse_spotify_embed_html(html)
             if items:
@@ -1667,10 +1680,12 @@ class YtCliGUI:
 
         if is_spotify_url(query):
             self._is_searching = True
+            self.is_cancelled = False
             self.is_viewing_history = False
             self.is_viewing_downloads = False
             self.is_viewing_iptv = False
             self.btn_search.config(state=tk.DISABLED)
+            self.btn_cancel.config(state=tk.NORMAL)
             self.prog_bar.start(10)
             self.status_var.set(s["spotify_loading"])
             for item in self.tree.get_children():
@@ -1680,10 +1695,12 @@ class YtCliGUI:
 
         if is_m3u_source(query):
             self._is_searching = True
+            self.is_cancelled = False
             self.is_viewing_history = False
             self.is_viewing_downloads = False
             self.is_viewing_iptv = True
             self.btn_search.config(state=tk.DISABLED)
+            self.btn_cancel.config(state=tk.NORMAL)
             self.prog_bar.start(10)
             self.status_var.set(s["iptv_loading"])
             for item in self.tree.get_children():
@@ -1704,7 +1721,9 @@ class YtCliGUI:
 
         limit = self.var_limit.get()
         self._is_searching = True
+        self.is_cancelled = False
         self.btn_search.config(state=tk.DISABLED)
+        self.btn_cancel.config(state=tk.NORMAL)
         self.prog_bar.start(10)
         if is_playlist_url(query):
             self.status_var.set(s["loading_playlist"].format(limit=limit))
@@ -1776,6 +1795,8 @@ class YtCliGUI:
                 fallback_q = query.lstrip("@").strip()
                 if fallback_q:
                     items, rc, err_txt = _run_ytdlp_search(f"ytsearch{limit}:{fallback_q}", [])
+            if self.is_cancelled:
+                return
             if rc != 0 and not items:
                 err_detail = err_txt.splitlines()[-1] if err_txt else s["search_failed_code"].format(rc=rc)
                 self.msg_queue.put(("search_error", format_ytdlp_error(err_detail, lang=lang)))
@@ -2316,8 +2337,11 @@ class YtCliGUI:
         tk.Label(row_lyrics, text=s["opts_lyrics_mode"], font=("sans-serif", 9), bg=pal["card_bg"], fg=pal["fg"]).pack(side=tk.LEFT)
         lyr_choices = [s["opts_lyrics_auto"], s["opts_lyrics_always"], s["opts_lyrics_off"]]
         lyr_idx_map = {"auto": 0, "always": 1, "off": 2}
-        var_lyrics_mode = tk.StringVar(value=lyr_choices[lyr_idx_map.get(self.lyrics_mode, 0)])
+        lyr_cur_idx = lyr_idx_map.get(self.lyrics_mode, 0)
+        var_lyrics_mode = tk.StringVar(value=lyr_choices[lyr_cur_idx])
+        dialog._var_lyrics_mode = var_lyrics_mode
         cb_lyrics_mode = ttk.Combobox(row_lyrics, textvariable=var_lyrics_mode, values=lyr_choices, width=22, state="readonly")
+        cb_lyrics_mode.current(lyr_cur_idx)
         cb_lyrics_mode.pack(side=tk.RIGHT)
 
         var_tray = tk.BooleanVar(value=self.minimize_to_tray)
@@ -2583,7 +2607,7 @@ class YtCliGUI:
 
         # Aplicar modo PiP después del bloque audio/video para no ser sobrescrito por --geometry=560x220
         if self.pip_mode:
-            cmd += ["--ontop", "--geometry=480x270" if audio_only else "--autofit=480x270"]
+            cmd += ["--ontop", "--no-border", "--geometry=480x270" if audio_only else "--autofit=480x270"]
 
         want_lyrics = (self.lyrics_mode == "always") or (audio_only and self.lyrics_mode == "auto")
         if want_lyrics and len(urls) > 1 and shutil.which("curl"):
@@ -3600,7 +3624,15 @@ class YtCliGUI:
             self.active_process = None
             self.status_var.set(s["dl_cancelled"])
 
+        if self.search_process:
+            terminate_process_tree(self.search_process)
+            self.search_process = None
+            if not self.mpv_process and not self.active_process:
+                self.status_var.set(s["ready"])
+
+        self._is_searching = False
         self._is_downloading = False
+        self.btn_search.config(state=tk.NORMAL)
         self.btn_cancel.config(state=tk.DISABLED)
         self.btn_dl_video.config(state=tk.NORMAL)
         self.btn_dl_audio.config(state=tk.NORMAL)
@@ -3854,8 +3886,11 @@ class YtCliGUI:
                 msg, data = self.msg_queue.get_nowait()
                 if msg == "search_done":
                     self._is_searching = False
-                    self._reset_progress_bar(active=False)
+                    if not self._is_downloading:
+                        self._reset_progress_bar(active=False)
                     self.btn_search.config(state=tk.NORMAL)
+                    if not self._is_downloading and not self.mpv_process:
+                        self.btn_cancel.config(state=tk.DISABLED)
                     self.last_search_results = data
                     self.is_viewing_history = False
                     self.is_viewing_downloads = False
@@ -3871,10 +3906,14 @@ class YtCliGUI:
                     self.status_var.set(f"{s['ready']} ({len(data)})")
                 elif msg == "search_error":
                     self._is_searching = False
-                    self._reset_progress_bar(active=False)
+                    if not self._is_downloading:
+                        self._reset_progress_bar(active=False)
                     self.btn_search.config(state=tk.NORMAL)
+                    if not self._is_downloading and not self.mpv_process:
+                        self.btn_cancel.config(state=tk.DISABLED)
                     self.status_var.set(data)
-                    messagebox.showerror(self.get_strings()["notice"], data)
+                    if not self.is_cancelled:
+                        messagebox.showerror(self.get_strings()["notice"], data)
                 elif msg == "status":
                     self.status_var.set(data)
                 elif msg == "progress":
