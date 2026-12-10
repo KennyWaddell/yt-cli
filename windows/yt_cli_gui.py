@@ -224,13 +224,27 @@ def get_history_file():
 
 def load_history_data():
     path = get_history_file()
+    default_data = {"enabled": True, "max_items": 50, "history": []}
     if os.path.isfile(path):
         try:
             with open(path, "r", encoding="utf-8") as f:
-                return json.load(f)
+                data = json.load(f)
+            if isinstance(data, dict):
+                raw_hist = data.get("history", [])
+                clean_hist = [it for it in raw_hist if isinstance(it, dict)] if isinstance(raw_hist, list) else []
+                try:
+                    max_items = int(data.get("max_items", 50))
+                except (TypeError, ValueError):
+                    max_items = 50
+                max_items = max(1, min(max_items, 500))
+                return {
+                    "enabled": bool(data.get("enabled", True)),
+                    "max_items": max_items,
+                    "history": clean_hist,
+                }
         except Exception:
             pass
-    return {"enabled": True, "max_items": 50, "history": []}
+    return default_data
 
 def save_history_data(data):
     path = get_history_file()
@@ -240,32 +254,36 @@ def save_history_data(data):
     except Exception:
         pass
 
+_history_lock = threading.Lock()
+
 def record_history_item(title, channel, duration, video_id):
-    data = load_history_data()
-    if not data.get("enabled", True):
-        return
-    history = data.get("history", [])
-    history = [item for item in history if item.get("id") != video_id]
-    item = {
-        "title": title,
-        "channel": channel,
-        "duration": duration,
-        "id": video_id,
-        "date": time.strftime("%d/%m/%Y %H:%M")
-    }
-    history.insert(0, item)
-    max_items = data.get("max_items", 50)
-    data["history"] = history[:max_items]
-    save_history_data(data)
+    with _history_lock:
+        data = load_history_data()
+        if not data.get("enabled", True):
+            return
+        history = data.get("history", [])
+        history = [item for item in history if item.get("id") != video_id]
+        item = {
+            "title": title,
+            "channel": channel,
+            "duration": duration,
+            "id": video_id,
+            "date": time.strftime("%d/%m/%Y %H:%M")
+        }
+        history.insert(0, item)
+        max_items = data.get("max_items", 50)
+        data["history"] = history[:max_items]
+        save_history_data(data)
 
 def remove_history_ids(video_ids):
     """Elimina uno o más IDs específicos del historial local."""
     if not video_ids:
         return
-    data = load_history_data()
-    targets = set(video_ids)
-    data["history"] = [item for item in data.get("history", []) if item.get("id") not in targets]
-    save_history_data(data)
+    with _history_lock:
+        data = load_history_data()
+        targets = set(video_ids)
+        data["history"] = [item for item in data.get("history", []) if item.get("id") not in targets]
+        save_history_data(data)
 
 def get_settings_file():
     return os.path.join(get_config_dir(), "settings.json")
@@ -497,24 +515,58 @@ def is_playlist_url(url):
     except Exception:
         return False
 
+def _detect_system_lang(supported_codes):
+    """Detecta el idioma del sistema operativo (priorizando Win32 Locale/UI Language en Windows)."""
+    import locale
+    candidates = []
+    if IS_WINDOWS:
+        try:
+            buf = ctypes.create_unicode_buffer(85)
+            if ctypes.windll.kernel32.GetUserDefaultLocaleName(buf, 85) and buf.value:
+                candidates.append(buf.value)
+        except Exception:
+            pass
+        try:
+            lang_id = ctypes.windll.kernel32.GetUserDefaultUILanguage()
+            win_loc = locale.windows_locale.get(lang_id) or locale.windows_locale.get(0x0400 | (lang_id & 0x3FF))
+            if win_loc:
+                candidates.append(win_loc)
+        except Exception:
+            pass
+    try:
+        loc = locale.getlocale()[0]
+        if loc:
+            candidates.append(loc)
+    except Exception:
+        pass
+    for env_key in ("LC_ALL", "LANG"):
+        val = os.environ.get(env_key)
+        if val:
+            candidates.append(val)
+    for loc_val in candidates:
+        sys_loc = loc_val.lower().split(".")[0].split("_")[0].split("-")[0]
+        if sys_loc in supported_codes:
+            return sys_loc
+    return "en"
+
 def load_settings():
     path = get_settings_file()
+    supported_codes = {code for code, _ in LANG_OPTIONS}
+    default_lang = _detect_system_lang(supported_codes)
     if os.path.isfile(path):
         try:
             with open(path, "r", encoding="utf-8") as f:
-                return json.load(f)
+                data = json.load(f)
+            if isinstance(data, dict):
+                if not isinstance(data.get("lang"), str) or data.get("lang") not in supported_codes:
+                    data["lang"] = default_lang
+                if not isinstance(data.get("theme"), str) or data.get("theme") not in THEMES:
+                    data["theme"] = "dark"
+                if not isinstance(data.get("sponsorblock"), bool):
+                    data["sponsorblock"] = False
+                return data
         except Exception:
             pass
-    supported_codes = {code for code, _ in LANG_OPTIONS}
-    default_lang = "en"
-    try:
-        import locale
-        loc_val = locale.getlocale()[0] or os.environ.get("LC_ALL") or os.environ.get("LANG") or ""
-        sys_loc = loc_val.lower().split(".")[0].split("_")[0].split("-")[0]
-        if sys_loc in supported_codes:
-            default_lang = sys_loc
-    except Exception:
-        pass
     return {"lang": default_lang, "theme": "dark", "sponsorblock": False}
 
 def save_settings(settings):
@@ -1510,7 +1562,7 @@ class YtCliGUI:
                 messagebox.showwarning(s["clip_title"], s["clip_empty"])
                 return
             self._set_query_text(clip)
-            if is_m3u_source(clip) or is_spotify_url(clip):
+            if is_m3u_source(clip) or is_spotify_url(clip) or is_playlist_url(clip):
                 self.start_search()
                 return
             if clip.startswith("http://") or clip.startswith("https://"):
@@ -1731,6 +1783,13 @@ class YtCliGUI:
         limit = self.var_limit.get()
         self._is_searching = True
         self.is_cancelled = False
+        self.is_viewing_history = False
+        self.is_viewing_downloads = False
+        self._download_entry_map = {}
+        self._set_tree_headers("search")
+        self.btn_hist_clear.pack_forget()
+        self.btn_history.config(text=s["history"])
+        self.btn_downloads.config(text=s["downloads"])
         self.btn_search.config(state=tk.DISABLED)
         self.btn_cancel.config(state=tk.NORMAL)
         self.prog_bar.start(10)
@@ -1776,7 +1835,7 @@ class YtCliGUI:
                 "--encoding", "utf-8",
                 "--flat-playlist",
                 "--extractor-args", f"youtube:lang={self.current_lang}",
-                "--print", "%(title)s\t%(uploader,channel,playlist_uploader,playlist_channel)s\t%(duration_string)s\t%(id)s",
+                "--print", "%(title)s\t%(uploader,channel,playlist_uploader,playlist_channel)s\t%(duration_string)s\t%(id)s\t%(playlist_title)s",
             ] + args_extra + [target]
             proc = subprocess.Popen(
                 cmd,
@@ -1791,25 +1850,32 @@ class YtCliGUI:
             self.search_process = proc
             out, err = proc.communicate()
             parsed = []
+            pl_title = ""
             for line in out.splitlines():
-                parts = line.strip().split("\t")
+                parts = line.rstrip("\r\n").split("\t")
                 if len(parts) >= 4:
                     ch_name = "—" if parts[1] in ("", "NA", "None") else parts[1]
                     parsed.append((parts[0], ch_name, parts[2], parts[3]))
-            return parsed, proc.returncode, (err or "").strip()
+                    if not pl_title and len(parts) >= 5 and parts[4] not in ("", "NA", "None"):
+                        pl_title = parts[4]
+            return parsed, proc.returncode, (err or "").strip(), pl_title
 
         try:
-            items, rc, err_txt = _run_ytdlp_search(search_target, extra_args)
+            items, rc, err_txt, pl_title = _run_ytdlp_search(search_target, extra_args)
             if not items and query.startswith("@"):
                 fallback_q = query.lstrip("@").strip()
                 if fallback_q:
-                    items, rc, err_txt = _run_ytdlp_search(f"ytsearch{limit}:{fallback_q}", [])
+                    items, rc, err_txt, pl_title = _run_ytdlp_search(f"ytsearch{limit}:{fallback_q}", [])
             if self.is_cancelled:
                 return
             if rc != 0 and not items:
                 err_detail = err_txt.splitlines()[-1] if err_txt else s["search_failed_code"].format(rc=rc)
                 self.msg_queue.put(("search_error", format_ytdlp_error(err_detail, lang=lang)))
                 return
+            if is_playlist_url(query) and items:
+                hist_title = pl_title or items[0][0]
+                hist_channel = items[0][1] if items[0][1] not in ("", "—") else "YouTube"
+                record_history_item(f"Playlist: {hist_title}", hist_channel, str(len(items)), query)
             self.msg_queue.put(("search_done", items))
         except Exception as e:
             err_msg = s["search_error_msg"].format(err=str(e))
@@ -2525,6 +2591,10 @@ class YtCliGUI:
             self.start_search()
             return
         if len(urls) == 1 and is_m3u_source(urls[0]) and ".m3u8" not in urls[0].lower():
+            self._set_query_text(urls[0])
+            self.start_search()
+            return
+        if len(urls) == 1 and is_playlist_url(urls[0]):
             self._set_query_text(urls[0])
             self.start_search()
             return

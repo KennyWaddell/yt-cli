@@ -576,6 +576,96 @@ class TestYtCliSuite(unittest.TestCase):
         self.assertIn('self.tree.bind("<space>"', gui_src)
         self.assertIn("def on_tree_toggle_select", gui_src)
 
+    def test_windows_lang_detection_and_youtube_playlist_history(self):
+        """_detect_system_lang usa Win32 Locale/UI language y _search_worker/play_selected gestionan playlists YT."""
+        import locale as py_locale
+        fake_kernel32 = mock.MagicMock()
+        fake_kernel32.GetUserDefaultLocaleName.return_value = 0
+        fake_kernel32.GetUserDefaultUILanguage.return_value = 0x580A  # es-419 (no está en locale.windows_locale)
+        fake_ctypes = mock.MagicMock()
+        fake_ctypes.windll.kernel32 = fake_kernel32
+        fake_ctypes.create_unicode_buffer.return_value = mock.MagicMock(value="")
+        with mock.patch.object(yt_cli_gui, "IS_WINDOWS", True), \
+                mock.patch.object(yt_cli_gui, "ctypes", fake_ctypes, create=True), \
+                mock.patch.object(py_locale, "getlocale", return_value=(None, None)), \
+                mock.patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(yt_cli_gui._detect_system_lang({"es", "en", "fr"}), "es")
+
+        fake_kernel32.GetUserDefaultLocaleName.return_value = 1
+        fake_ctypes.create_unicode_buffer.return_value = mock.MagicMock(value="es-419")
+        with mock.patch.object(yt_cli_gui, "IS_WINDOWS", True), \
+                mock.patch.object(yt_cli_gui, "ctypes", fake_ctypes, create=True), \
+                mock.patch.object(py_locale, "getlocale", return_value=(None, None)), \
+                mock.patch.dict(os.environ, {}, clear=True):
+            self.assertEqual(yt_cli_gui._detect_system_lang({"es", "en", "fr"}), "es")
+
+        stub = self._make_worker_stub(tempfile.gettempdir())
+        fake_proc = mock.MagicMock()
+        fake_proc.returncode = 0
+        fake_proc.communicate.return_value = (
+            "Cancion 1\tArtista A\t3:10\tvideoId0001\tMi Playlist YT\n"
+            "Cancion 2\tArtista B\t4:05\tvideoId0002\tMi Playlist YT\n",
+            ""
+        )
+        pl_url = "https://www.youtube.com/playlist?list=PLtest12345"
+        with mock.patch.object(yt_cli_gui, "get_binary_path", return_value="yt-dlp"), \
+                mock.patch.object(yt_cli_gui.subprocess, "Popen", return_value=fake_proc), \
+                mock.patch.object(yt_cli_gui, "record_history_item") as rec_mock:
+            stub._search_worker(pl_url, "15")
+        kind, items = stub.msg_queue.get_nowait()
+        self.assertEqual(kind, "search_done")
+        self.assertEqual(len(items), 2)
+        rec_mock.assert_called_once_with("Playlist: Mi Playlist YT", "Artista A", "2", pl_url)
+
+        fake_proc.communicate.return_value = ("Primer Tema\tNA\t2:50\tvideoId0003\tNA\n", "")
+        with mock.patch.object(yt_cli_gui, "get_binary_path", return_value="yt-dlp"), \
+                mock.patch.object(yt_cli_gui.subprocess, "Popen", return_value=fake_proc), \
+                mock.patch.object(yt_cli_gui, "record_history_item") as rec_mock_na:
+            stub._search_worker(pl_url, "15")
+        stub.msg_queue.get_nowait()
+        rec_mock_na.assert_called_once_with("Playlist: Primer Tema", "YouTube", "1", pl_url)
+
+        play_stub = self._make_worker_stub(tempfile.gettempdir())
+        play_stub.is_viewing_downloads = False
+        play_stub.get_selected_urls = mock.MagicMock(return_value=[pl_url])
+        play_stub._set_query_text = mock.MagicMock()
+        play_stub.start_search = mock.MagicMock()
+        yt_cli_gui.YtCliGUI.play_selected(play_stub)
+        play_stub._set_query_text.assert_called_once_with(pl_url)
+        play_stub.start_search.assert_called_once()
+
+    def test_corrupt_settings_history_and_cli_unknown_flag(self):
+        """load_settings/load_history_data normalizan JSON hostiles y bin/yt-cli rechaza flags desconocidos."""
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch.object(yt_cli_gui, "get_config_dir", return_value=tmp):
+                for payload in ("[]", "null", "123", '{"lang": 999, "theme": "neon", "sponsorblock": "yes"}'):
+                    with open(yt_cli_gui.get_settings_file(), "w", encoding="utf-8") as f:
+                        f.write(payload)
+                    cfg = yt_cli_gui.load_settings()
+                    self.assertIsInstance(cfg, dict)
+                    self.assertIn(cfg["theme"], yt_cli_gui.THEMES)
+                    self.assertIn(cfg["lang"], {code for code, _ in yt_cli_gui.LANG_OPTIONS})
+                    self.assertIsInstance(cfg["sponsorblock"], bool)
+
+                for payload in ("[]", "null", '{"enabled": true, "history": "oops", "max_items": "10"}'):
+                    with open(yt_cli_gui.get_history_file(), "w", encoding="utf-8") as f:
+                        f.write(payload)
+                    yt_cli_gui.record_history_item("Video", "Canal", "1:00", "vid_safe_1")
+                    hdata = yt_cli_gui.load_history_data()
+                    self.assertIsInstance(hdata["history"], list)
+                    self.assertEqual(hdata["history"][0]["id"], "vid_safe_1")
+
+        cli_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin", "yt-cli")
+        res = subprocess.run(
+            [cli_path, "--invalid-flag-xyz"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=5,
+        )
+        self.assertEqual(res.returncode, 1)
+
 
 if __name__ == "__main__":
     unittest.main()

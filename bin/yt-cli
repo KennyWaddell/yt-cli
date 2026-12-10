@@ -2512,6 +2512,11 @@ main() {
                 fi
                 exit 0
                 ;;
+            -*)
+                echo -e "${C_RED}Opción desconocida: $1${C_RESET}" >&2
+                echo -e "${C_GRAY}Usa 'yt-cli --help' para ver las opciones disponibles.${C_RESET}" >&2
+                exit 1
+                ;;
             *)
                 local target="$*"
                 if [[ "$target" =~ ^https?:// ]]; then
@@ -2547,7 +2552,7 @@ main() {
     while true; do
         show_banner
         echo -ne "${C_CYAN}${MSG_SEARCH_PROMPT:-Buscar, pegar enlace o comando [:help | :h | :u | :lang | @canal | q]: }${C_RESET}"
-        read -r query
+        read -r query || break
 
         if [ -z "$query" ]; then
             continue
@@ -2704,7 +2709,7 @@ main() {
         fi
 
         echo -ne "\n${C_YELLOW}${MSG_PRESS_ENTER_RETRY:-¿Presione [Enter] para otra búsqueda o [q] para salir: }${C_RESET}"
-        read -r next_action
+        read -r next_action || break
         if [[ "$next_action" == "q" || "$next_action" == "exit" || "$next_action" == "quit" ]]; then
             echo -e "${C_GRAY}${MSG_GOODBYE:-Hasta luego.}${C_RESET}"
             break
