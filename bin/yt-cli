@@ -417,51 +417,68 @@ fi
 load_language "$CURRENT_LANG"
 
 # Guardar elemento en el historial
-record_history() {
-    local full_title="$1"
-    local vid_id="$2"
-
-    python3 - "$HISTORY_FILE" "$full_title" "$vid_id" << 'EOF' 2>/dev/null || true
+record_history_batch() {
+    [ $# -lt 2 ] && return 0
+    python3 - "$HISTORY_FILE" "$@" << 'EOF' 2>/dev/null || true
 import sys, json, os, time
 path = os.path.expanduser(sys.argv[1])
-full_title = sys.argv[2]
-vid_id = sys.argv[3]
-data = {'enabled': True, 'max_items': 50, 'history': []}
+args = sys.argv[2:]
+pairs = [(args[i], args[i + 1]) for i in range(0, len(args) - 1, 2) if args[i + 1]]
+if not pairs:
+    sys.exit(0)
+data = {'enabled': True, 'max_items': 150, 'history': []}
 if os.path.isfile(path):
     try:
         with open(path, 'r', encoding='utf-8') as f:
-            data = json.load(f)
+            loaded = json.load(f)
+        if isinstance(loaded, dict):
+            data = loaded
     except Exception:
         pass
 if data.get('enabled', True):
-    hist = [x for x in data.get('history', []) if x.get('id') != vid_id]
-    hist.insert(0, {
-        'title': full_title,
-        'channel': 'YouTube',
-        'duration': '--:--',
-        'id': vid_id,
-        'date': time.strftime('%d/%m/%Y %H:%M')
-    })
-    data['history'] = hist[:data.get('max_items', 50)]
+    raw_hist = data.get('history', [])
+    hist = [x for x in raw_hist if isinstance(x, dict)] if isinstance(raw_hist, list) else []
+    now_str = time.strftime('%d/%m/%Y %H:%M')
+    for full_title, vid_id in pairs:
+        hist = [x for x in hist if x.get('id') != vid_id]
+        hist.insert(0, {
+            'title': full_title,
+            'channel': 'YouTube',
+            'duration': '--:--',
+            'id': vid_id,
+            'date': now_str
+        })
+    try:
+        max_items = max(1, min(int(data.get('max_items', 150)), 500))
+    except (TypeError, ValueError):
+        max_items = 150
+    data['enabled'] = True
+    data['max_items'] = max_items
+    data['history'] = hist[:max_items]
     with open(path, 'w', encoding='utf-8') as f:
         json.dump(data, f, ensure_ascii=False, indent=2)
 EOF
 }
 
-# Borrar un elemento específico del historial
+record_history() {
+    record_history_batch "$1" "$2"
+}
+
+# Borrar uno o más elementos específicos del historial
 delete_history_item() {
-    local vid_id="$1"
-    python3 - "$HISTORY_FILE" "$vid_id" << 'EOF' 2>/dev/null || true
+    [ $# -eq 0 ] && return 0
+    python3 - "$HISTORY_FILE" "$@" << 'EOF' 2>/dev/null || true
 import sys, json, os
 path = os.path.expanduser(sys.argv[1])
-vid_id = sys.argv[2]
+targets = set(sys.argv[2:])
 if os.path.isfile(path):
     try:
         with open(path, 'r', encoding='utf-8') as f:
             data = json.load(f)
-        data['history'] = [x for x in data.get('history', []) if x.get('id') != vid_id]
-        with open(path, 'w', encoding='utf-8') as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
+        if isinstance(data, dict) and isinstance(data.get('history'), list):
+            data['history'] = [x for x in data['history'] if isinstance(x, dict) and x.get('id') not in targets]
+            with open(path, 'w', encoding='utf-8') as f:
+                json.dump(data, f, ensure_ascii=False, indent=2)
     except Exception:
         pass
 EOF
@@ -486,8 +503,10 @@ if os.path.isfile(path):
     try:
         with open(path, 'r', encoding='utf-8') as f:
             d = json.load(f)
-            for item in d.get('history', []):
-                print(f"{item.get('title','')} [{item.get('date','')}]\t{item.get('id','')}")
+        if isinstance(d, dict) and isinstance(d.get('history'), list):
+            for item in d['history']:
+                if isinstance(item, dict):
+                    print(f"{item.get('title','')} [{item.get('date','')}]\t{item.get('id','')}")
     except Exception:
         pass
 EOF
@@ -505,6 +524,7 @@ EOF
         fzf_output=$(echo "$hist_list" | "$BIN_FZF" \
             --delimiter='\t' \
             --with-nth=1 \
+            --multi \
             --prompt="${MSG_HIST_PROMPT}" \
             --header="${MSG_HIST_HEADER}" \
             --expect=ctrl-d,del \
@@ -515,104 +535,160 @@ EOF
         [ -z "$fzf_output" ] && return
 
         local key
-        local selection
+        local selections
         key=$(echo "$fzf_output" | sed -n '1p')
-        selection=$(echo "$fzf_output" | sed -n '2p')
+        selections=$(echo "$fzf_output" | sed -n '2,$p')
 
-        [ -z "$selection" ] && return
+        [ -z "$selections" ] && return
 
-        local id
-        id=$(echo "$selection" | awk -F'\t' '{print $2}')
-        [ -z "$id" ] && return
+        local selected_ids=()
+        local selected_titles=()
+        local selected_urls=()
+        local has_clear="false"
+        PLAY_ITEM_TITLES=()
 
-        if [ "$id" = "__CLEAR_HISTORY__" ]; then
-            clear_history
-            sleep 1.5
-            return
+        while IFS=$'\t' read -r sel_label sel_id; do
+            [ -z "$sel_id" ] && continue
+            if [ "$sel_id" = "__CLEAR_HISTORY__" ]; then
+                has_clear="true"
+                continue
+            fi
+            local clean_title
+            clean_title=$(echo "$sel_label" | sed -E 's/ \[[0-9]{2}\/[0-9]{2}\/[0-9]{4} [0-9]{2}:[0-9]{2}\]$//')
+            selected_ids+=("$sel_id")
+            selected_titles+=("$clean_title")
+            PLAY_ITEM_TITLES+=("$clean_title")
+            if [[ ! "$sel_id" =~ ^https?:// ]] && [[ "$sel_id" != ytsearch* ]] && [[ ! "$sel_id" =~ ^(rtmp|rtsp|udp|rtp):// ]]; then
+                selected_urls+=("https://www.youtube.com/watch?v=${sel_id}")
+            else
+                selected_urls+=("$sel_id")
+            fi
+        done <<< "$selections"
+
+        if [ "$has_clear" = "true" ] && [ ${#selected_ids[@]} -eq 0 ]; then
+            if [[ "$key" != "ctrl-d" && "$key" != "del" ]]; then
+                clear_history
+                sleep 1.5
+                return
+            fi
+            continue
         fi
+
+        [ ${#selected_ids[@]} -eq 0 ] && return
 
         # Si el usuario pulsó Ctrl+D o Supr/Del directamente en FZF
         if [[ "$key" == "ctrl-d" || "$key" == "del" ]]; then
-            delete_history_item "$id"
+            delete_history_item "${selected_ids[@]}"
+            PLAY_ITEM_TITLES=()
             sleep 0.8
             continue
         fi
 
-        local clean_title
-        clean_title=$(echo "$selection" | awk -F'\t' '{print $1}' | sed -E 's/ \[[0-9]{2}\/[0-9]{2}\/[0-9]{4} [0-9]{2}:[0-9]{2}\]$//')
-
-        local url="$id"
-        if [[ "$clean_title" == *"- LIVE]"* ]] || [[ "$id" =~ ^(rtmp|rtsp|udp|rtp):// ]] || [[ "${id,,}" == *".m3u8"* ]]; then
-            record_history "$clean_title" "$id"
-            play_iptv_streams "$id"
-            continue
-        fi
-        if is_spotify_url "$id"; then
-            open_spotify_url "$id"
-            continue
-        fi
-        if [[ ! "$id" =~ ^https?:// ]] && [[ "$id" != ytsearch* ]]; then
-            url="https://www.youtube.com/watch?v=${id}"
+        if [ ${#selected_ids[@]} -eq 1 ]; then
+            local single_id="${selected_ids[0]}"
+            local single_title="${selected_titles[0]}"
+            if [[ "$single_title" == *"- LIVE]"* ]] || [[ "$single_id" =~ ^(rtmp|rtsp|udp|rtp):// ]] || [[ "${single_id,,}" == *".m3u8"* ]]; then
+                record_history "$single_title" "$single_id"
+                play_iptv_streams "$single_id"
+                continue
+            fi
+            if is_spotify_url "$single_id"; then
+                open_spotify_url "$single_id"
+                continue
+            fi
         fi
 
-        choose_action "1" "history"
+        # En multi-selección, excluir enlaces de Spotify porque requieren open_spotify_url individual
+        local playable_ids=()
+        local playable_titles=()
+        local playable_urls=()
+        local skipped_spotify=0
+        local idx
+        PLAY_ITEM_TITLES=()
+        for ((idx=0; idx<${#selected_ids[@]}; idx++)); do
+            if is_spotify_url "${selected_ids[$idx]}"; then
+                skipped_spotify=$((skipped_spotify + 1))
+                continue
+            fi
+            playable_ids+=("${selected_ids[$idx]}")
+            playable_titles+=("${selected_titles[$idx]}")
+            playable_urls+=("${selected_urls[$idx]}")
+            PLAY_ITEM_TITLES+=("${selected_titles[$idx]}")
+        done
+
+        if [ "$skipped_spotify" -gt 0 ]; then
+            echo -e "${C_YELLOW}ℹ Las playlists de Spotify se omiten en selección múltiple (ábrelas de una en una).${C_RESET}"
+        fi
+        if [ ${#playable_urls[@]} -eq 0 ]; then
+            sleep 1.0
+            continue
+        fi
+
+        local batch_pairs=()
+        for ((idx=${#playable_ids[@]}-1; idx>=0; idx--)); do
+            batch_pairs+=("${playable_titles[$idx]}" "${playable_ids[$idx]}")
+        done
+
+        choose_action "${#playable_urls[@]}" "history"
         case "$SELECTED_ACTION" in
             play_720)
-                record_history "$clean_title" "$id"
-                play_videos "720" "$url"
+                record_history_batch "${batch_pairs[@]}"
+                play_videos "720" "${playable_urls[@]}"
                 return
                 ;;
             play_1080)
-                record_history "$clean_title" "$id"
-                play_videos "1080" "$url"
+                record_history_batch "${batch_pairs[@]}"
+                play_videos "1080" "${playable_urls[@]}"
                 return
                 ;;
             play_480)
-                record_history "$clean_title" "$id"
-                play_videos "480" "$url"
+                record_history_batch "${batch_pairs[@]}"
+                play_videos "480" "${playable_urls[@]}"
                 return
                 ;;
             play_audio)
-                record_history "$clean_title" "$id"
-                play_videos "audio" "$url"
+                record_history_batch "${batch_pairs[@]}"
+                play_videos "audio" "${playable_urls[@]}"
                 return
                 ;;
             down_720)
-                record_history "$clean_title" "$id"
-                download_videos "720" "$url"
+                record_history_batch "${batch_pairs[@]}"
+                download_videos "720" "${playable_urls[@]}"
                 return
                 ;;
             down_1080)
-                record_history "$clean_title" "$id"
-                download_videos "1080" "$url"
+                record_history_batch "${batch_pairs[@]}"
+                download_videos "1080" "${playable_urls[@]}"
                 return
                 ;;
             down_mp3)
-                record_history "$clean_title" "$id"
-                download_music "$url"
+                record_history_batch "${batch_pairs[@]}"
+                download_music "${playable_urls[@]}"
                 return
                 ;;
             down_chapters)
-                record_history "$clean_title" "$id"
-                download_chapters "$url"
+                record_history_batch "${batch_pairs[@]}"
+                download_chapters "${playable_urls[@]}"
                 return
                 ;;
             down_section)
-                record_history "$clean_title" "$id"
-                download_section "" "" "" "$url"
+                record_history_batch "${batch_pairs[@]}"
+                download_section "" "" "" "${playable_urls[@]}"
                 return
                 ;;
             down_transcript)
-                record_history "$clean_title" "$id"
-                download_transcript "$url"
+                record_history_batch "${batch_pairs[@]}"
+                download_transcript "${playable_urls[@]}"
                 return
                 ;;
             delete)
-                delete_history_item "$id"
+                delete_history_item "${selected_ids[@]}"
+                PLAY_ITEM_TITLES=()
                 sleep 0.8
                 continue
                 ;;
             back|cancel)
+                PLAY_ITEM_TITLES=()
                 continue
                 ;;
         esac
@@ -625,8 +701,18 @@ clear_history() {
 import sys, json, os
 path = os.path.expanduser(sys.argv[1])
 if os.path.isfile(path):
+    enabled = True
+    max_items = 150
+    try:
+        with open(path, 'r', encoding='utf-8') as f:
+            old = json.load(f)
+        if isinstance(old, dict):
+            enabled = bool(old.get('enabled', True))
+            max_items = max(1, min(int(old.get('max_items', 150)), 500))
+    except Exception:
+        pass
     with open(path, 'w', encoding='utf-8') as f:
-        json.dump({'enabled': True, 'max_items': 50, 'history': []}, f, indent=2)
+        json.dump({'enabled': enabled, 'max_items': max_items, 'history': []}, f, indent=2)
 EOF
     echo -e "${C_GREEN}${MSG_HIST_CLEARED}${C_RESET}"
 }
@@ -1735,16 +1821,18 @@ search_and_play() {
 
         # Extraer URLs de los elementos seleccionados
         local selected_urls=()
+        local hist_pairs=()
         PLAY_ITEM_TITLES=()
         local selected_count=0
         while IFS=$'\t' read -r title id; do
             if [ -n "$id" ]; then
                 selected_urls+=("https://www.youtube.com/watch?v=${id}")
                 PLAY_ITEM_TITLES+=("$title")
-                record_history "$title" "$id"
+                hist_pairs+=("$title" "$id")
                 selected_count=$((selected_count + 1))
             fi
         done <<< "$raw_selection"
+        [ ${#hist_pairs[@]} -gt 0 ] && record_history_batch "${hist_pairs[@]}"
 
         echo -e "\n${C_GREEN}✔ ${MSG_SELECTED_ITEMS:-Elementos seleccionados:}${C_RESET} ${C_BOLD}${selected_count}${C_RESET}\n"
 
@@ -2049,14 +2137,16 @@ EOF
         [ -z "$raw_sel" ] && break
 
         local selected_urls=()
+        local hist_pairs=()
         PLAY_ITEM_TITLES=()
         while IFS=$'\t' read -r _label ref_url; do
             if [ -n "$ref_url" ]; then
                 selected_urls+=("$ref_url")
                 PLAY_ITEM_TITLES+=("$_label")
-                record_history "$_label" "$ref_url"
+                hist_pairs+=("$_label" "$ref_url")
             fi
         done <<< "$raw_sel"
+        [ ${#hist_pairs[@]} -gt 0 ] && record_history_batch "${hist_pairs[@]}"
 
         [ ${#selected_urls[@]} -eq 0 ] && break
 

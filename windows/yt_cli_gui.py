@@ -224,7 +224,7 @@ def get_history_file():
 
 def load_history_data():
     path = get_history_file()
-    default_data = {"enabled": True, "max_items": 50, "history": []}
+    default_data = {"enabled": True, "max_items": 150, "history": []}
     if os.path.isfile(path):
         try:
             with open(path, "r", encoding="utf-8") as f:
@@ -233,9 +233,9 @@ def load_history_data():
                 raw_hist = data.get("history", [])
                 clean_hist = [it for it in raw_hist if isinstance(it, dict)] if isinstance(raw_hist, list) else []
                 try:
-                    max_items = int(data.get("max_items", 50))
+                    max_items = int(data.get("max_items", 150))
                 except (TypeError, ValueError):
-                    max_items = 50
+                    max_items = 150
                 max_items = max(1, min(max_items, 500))
                 return {
                     "enabled": bool(data.get("enabled", True)),
@@ -271,7 +271,7 @@ def record_history_item(title, channel, duration, video_id):
             "date": time.strftime("%d/%m/%Y %H:%M")
         }
         history.insert(0, item)
-        max_items = data.get("max_items", 50)
+        max_items = data.get("max_items", 150)
         data["history"] = history[:max_items]
         save_history_data(data)
 
@@ -2598,6 +2598,11 @@ class YtCliGUI:
             self._set_query_text(urls[0])
             self.start_search()
             return
+        if len(urls) > 1 and any(is_spotify_url(u) for u in urls):
+            urls = [u for u in urls if not is_spotify_url(u)]
+            if not urls:
+                messagebox.showinfo(s["play_title"], s["select_video"])
+                return
 
         mpv_cmd = get_binary_path("mpv")
         ytdlp_cmd = get_binary_path("yt-dlp")
@@ -2618,6 +2623,8 @@ class YtCliGUI:
             for item_id in selected_ids:
                 vals = self.tree.item(item_id, "values")
                 if vals and len(vals) >= 4:
+                    if len(selected_ids) > 1 and is_spotify_url(vals[3]):
+                        continue
                     track_meta.append((vals[0], vals[1], parse_duration_to_seconds(vals[2])))
                     if not safe_software:
                         record_history_item(vals[0], vals[1], vals[2], vals[3])

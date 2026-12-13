@@ -7,6 +7,7 @@ Valida sintaxis, lógica de formatos, paridad de idiomas (i18n) y reglas de segu
 
 import ast
 import io
+import json
 import os
 import py_compile
 import queue
@@ -665,6 +666,40 @@ class TestYtCliSuite(unittest.TestCase):
             timeout=5,
         )
         self.assertEqual(res.returncode, 1)
+
+        with tempfile.TemporaryDirectory() as tmp_hist:
+            with mock.patch.object(yt_cli_gui, "get_config_dir", return_value=tmp_hist):
+                self.assertEqual(yt_cli_gui.load_history_data()["max_items"], 150)
+
+        with open(cli_path, "r", encoding="utf-8") as f:
+            cli_src = f.read()
+        hist_block = cli_src.split("show_history_menu()", 1)[1].split("clear_history()", 1)[0]
+        self.assertIn("--multi", hist_block)
+        self.assertIn("record_history_batch", hist_block)
+        self.assertIn("'max_items': 150", cli_src)
+
+        with tempfile.TemporaryDirectory() as tmp_sh:
+            sh_hist = os.path.join(tmp_sh, "history.json")
+            with open(sh_hist, "w", encoding="utf-8") as f:
+                f.write("null")
+            batch_script = (
+                f"HISTORY_FILE='{sh_hist}'; "
+                f"C_GREEN=''; C_RESET=''; MSG_HIST_ITEM_DELETED='ok'; MSG_HIST_CLEARED='cleared';\n"
+                + "record_history_batch()"
+                + cli_src.split("record_history_batch()", 1)[1].split("# Ver y seleccionar del historial", 1)[0]
+            )
+            res_b = subprocess.run(
+                ["bash", "-c", batch_script + '\nrecord_history_batch "Tema 1" "id1" "Tema 2" "id2"\ndelete_history_item "id1"'],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                text=True,
+                timeout=5,
+            )
+            self.assertEqual(res_b.returncode, 0)
+            with open(sh_hist, "r", encoding="utf-8") as f:
+                saved = json.load(f)
+            self.assertEqual(saved["max_items"], 150)
+            self.assertEqual([x["id"] for x in saved["history"]], ["id2"])
 
 
 if __name__ == "__main__":
