@@ -426,7 +426,7 @@ args = sys.argv[2:]
 pairs = [(args[i], args[i + 1]) for i in range(0, len(args) - 1, 2) if args[i + 1]]
 if not pairs:
     sys.exit(0)
-data = {'enabled': True, 'max_items': 150, 'history': []}
+data = {'enabled': True, 'max_items': 200, 'history': []}
 if os.path.isfile(path):
     try:
         with open(path, 'r', encoding='utf-8') as f:
@@ -449,9 +449,9 @@ if data.get('enabled', True):
             'date': now_str
         })
     try:
-        max_items = max(1, min(int(data.get('max_items', 150)), 500))
+        max_items = max(1, min(int(data.get('max_items', 200)), 500))
     except (TypeError, ValueError):
-        max_items = 150
+        max_items = 200
     data['enabled'] = True
     data['max_items'] = max_items
     data['history'] = hist[:max_items]
@@ -525,6 +525,7 @@ EOF
             --delimiter='\t' \
             --with-nth=1 \
             --multi \
+            --bind="ctrl-a:select-all" \
             --prompt="${MSG_HIST_PROMPT}" \
             --header="${MSG_HIST_HEADER}" \
             --expect=ctrl-d,del \
@@ -594,6 +595,10 @@ EOF
             fi
             if is_spotify_url "$single_id"; then
                 open_spotify_url "$single_id"
+                continue
+            fi
+            if is_youtube_playlist_url "$single_id"; then
+                open_youtube_playlist "$single_id"
                 continue
             fi
         fi
@@ -702,13 +707,13 @@ import sys, json, os
 path = os.path.expanduser(sys.argv[1])
 if os.path.isfile(path):
     enabled = True
-    max_items = 150
+    max_items = 200
     try:
         with open(path, 'r', encoding='utf-8') as f:
             old = json.load(f)
         if isinstance(old, dict):
             enabled = bool(old.get('enabled', True))
-            max_items = max(1, min(int(old.get('max_items', 150)), 500))
+            max_items = max(1, min(int(old.get('max_items', 200)), 500))
     except Exception:
         pass
     with open(path, 'w', encoding='utf-8') as f:
@@ -1090,6 +1095,32 @@ EOF
     echo ""
 }
 
+_print_download_summary() {
+    local ok_count="$1"
+    local dest_dir="$2"
+    local notify_title="$3"
+    local notify_msg="$4"
+    shift 4
+    local failed_items=("$@")
+
+    if [ ${#failed_items[@]} -eq 0 ]; then
+        echo -e "\n${C_GREEN}${MSG_DL_ALL_COMPLETE}${C_RESET}"
+        notify_user "$notify_title" "${notify_msg} ${dest_dir}"
+    elif [ "$ok_count" -gt 0 ]; then
+        echo -e "\n${C_YELLOW}⚠ ${MSG_DL_PARTIAL:-Descarga completada con avisos (algunas pistas no estaban disponibles o fallaron):}${C_RESET}"
+        local f_item
+        for f_item in "${failed_items[@]}"; do
+            echo -e "  ${C_GRAY}- ${f_item}${C_RESET}"
+        done
+    else
+        echo -e "\n${C_RED}✖ ${MSG_DL_FAILED}${C_RESET}"
+        local f_item
+        for f_item in "${failed_items[@]}"; do
+            echo -e "  ${C_GRAY}- ${f_item}${C_RESET}"
+        done
+    fi
+}
+
 # 7. Descarga optimizada de video (MP4 / H.264 / Reanudación)
 download_videos() {
     local height="$1"
@@ -1108,11 +1139,17 @@ download_videos() {
 
     local ytdl_fmt="bestvideo[vcodec^=avc1][height<=${height}][fps<=30]+bestaudio[ext=m4a]/bestvideo[vcodec^=avc1][height<=${height}]+bestaudio[ext=m4a]/bestvideo[height<=${height}]+bestaudio[ext=m4a]/bestvideo[height<=${height}]+bestaudio/best[height<=${height}]/best"
 
-    local has_error=0
+    local ok_count=0
+    local failed_items=()
     for t in "${targets[@]}"; do
-        if ! "$BIN_YTDLP" \
+        local pl_err_flag=()
+        if [[ "$t" == *"list="* ]]; then
+            pl_err_flag=("--ignore-errors")
+        fi
+        if "$BIN_YTDLP" \
             ${COOKIE_YTDL_ARGS[@]+"${COOKIE_YTDL_ARGS[@]}"} \
             ${EXTRA_YTDL_ARGS[@]+"${EXTRA_YTDL_ARGS[@]}"} \
+            ${pl_err_flag[@]+"${pl_err_flag[@]}"} \
             -c \
             --download-archive "${ARCHIVE_FILE}" \
             -f "${ytdl_fmt}" \
@@ -1122,16 +1159,13 @@ download_videos() {
             --no-warnings \
             -o "${dest_dir}/%(title)s.%(ext)s" \
             "$t"; then
-            has_error=1
+            ok_count=$((ok_count + 1))
+        else
+            failed_items+=("$t")
         fi
     done
 
-    if [ "$has_error" -eq 0 ]; then
-        echo -e "\n${C_GREEN}${MSG_DL_ALL_COMPLETE}${C_RESET}"
-        notify_user "${MSG_DL_SUCCESS_NOTIFY}" "${MSG_DL_SUCCESS_MSG} ${dest_dir}"
-    else
-        echo -e "\n${C_RED}✖ ${MSG_DL_FAILED}${C_RESET}"
-    fi
+    _print_download_summary "$ok_count" "$dest_dir" "${MSG_DL_SUCCESS_NOTIFY}" "${MSG_DL_SUCCESS_MSG}" ${failed_items[@]+"${failed_items[@]}"}
 
     echo -ne "${C_YELLOW}${MSG_HELP_PRESS_ENTER}${C_RESET}"
     local dummy=""
@@ -1239,11 +1273,17 @@ download_music() {
     echo -e "${C_CYAN}${MSG_DL_MUSIC_START:-🎵 Descargando audio en} ${info_label}...${C_RESET}"
     echo -e "${C_GRAY}${MSG_DL_SAVING_IN} ${dest_dir}/${C_RESET}\n"
 
-    local has_error=0
+    local ok_count=0
+    local failed_items=()
     for t in "${targets[@]}"; do
-        if ! "$BIN_YTDLP" \
+        local pl_err_flag=()
+        if [[ "$t" == *"list="* ]]; then
+            pl_err_flag=("--ignore-errors")
+        fi
+        if "$BIN_YTDLP" \
             ${COOKIE_YTDL_ARGS[@]+"${COOKIE_YTDL_ARGS[@]}"} \
             ${EXTRA_YTDL_ARGS[@]+"${EXTRA_YTDL_ARGS[@]}"} \
+            ${pl_err_flag[@]+"${pl_err_flag[@]}"} \
             -c \
             --download-archive "${ARCHIVE_FILE}" \
             "${AUDIO_YTDL_FLAGS[@]}" \
@@ -1252,7 +1292,9 @@ download_music() {
             --no-warnings \
             -o "${dest_dir}/%(playlist_title&{}/|)s%(title)s.%(ext)s" \
             "$t"; then
-            has_error=1
+            ok_count=$((ok_count + 1))
+        else
+            failed_items+=("$t")
         fi
     done
 
@@ -1393,12 +1435,7 @@ EOF
     fi
     [ -n "$lyrics_list_file" ] && rm -f "$lyrics_list_file"
 
-    if [ "$has_error" -eq 0 ]; then
-        echo -e "\n${C_GREEN}${MSG_DL_ALL_COMPLETE}${C_RESET}"
-        notify_user "${MSG_DL_MUSIC_NOTIFY_TITLE}" "${MSG_DL_MUSIC_NOTIFY_MSG} ${dest_dir}"
-    else
-        echo -e "\n${C_RED}✖ ${MSG_DL_FAILED}${C_RESET}"
-    fi
+    _print_download_summary "$ok_count" "$dest_dir" "${MSG_DL_MUSIC_NOTIFY_TITLE}" "${MSG_DL_MUSIC_NOTIFY_MSG}" ${failed_items[@]+"${failed_items[@]}"}
 
     echo -ne "${C_YELLOW}${MSG_HELP_PRESS_ENTER}${C_RESET}"
     local dummy=""
@@ -1807,8 +1844,9 @@ search_and_play() {
             --delimiter='\t' \
             --with-nth=1 \
             --multi \
+            --bind="ctrl-a:select-all" \
             --prompt="${MSG_FZF_PROMPT:-▶ Selecciona video(s) > }" \
-            --header="${MSG_FZF_HEADER:-[Enter] Ver | [Tab] Marcar varios | [ESC] Salir | [Flechas] Navegar}" \
+            --header="${MSG_FZF_HEADER:-[Enter] Ver | [Tab] Marcar varios | [ESC] Salir | [Flechas] Navegar} | [Ctrl+A] Todos" \
             --height=70% \
             --reverse \
             --border \
@@ -2121,14 +2159,19 @@ EOF
 
     record_history "Spotify: ${sp_title}" "$src"
 
+    local sp_count
+    sp_count=$(echo "$parsed_tracks" | wc -l | tr -d ' ')
+    local sp_menu="▶ [Toda la playlist (${sp_count}) — Reproducir/Descargar todo]"$'\t'"__ALL_SPOTIFY__"$'\n'"${parsed_tracks}"
+
     while true; do
         local raw_sel=""
-        raw_sel=$(echo "$parsed_tracks" | "$BIN_FZF" \
+        raw_sel=$(echo "$sp_menu" | "$BIN_FZF" \
             --delimiter='\t' \
             --with-nth=1 \
             --multi \
+            --bind="ctrl-a:select-all" \
             --prompt="${MSG_FZF_PROMPT:-▶ Selecciona pista(s) > }" \
-            --header="${MSG_FZF_HEADER:-[Enter] Ver | [Tab] Marcar varios | [ESC] Salir | [Flechas] Navegar}" \
+            --header="${MSG_FZF_HEADER:-[Enter] Ver | [Tab] Marcar varios | [ESC] Salir | [Flechas] Navegar} | [Ctrl+A] Todos" \
             --height=70% \
             --reverse \
             --border \
@@ -2139,15 +2182,147 @@ EOF
         local selected_urls=()
         local hist_pairs=()
         PLAY_ITEM_TITLES=()
-        while IFS=$'\t' read -r _label ref_url; do
-            if [ -n "$ref_url" ]; then
-                selected_urls+=("$ref_url")
-                PLAY_ITEM_TITLES+=("$_label")
-                hist_pairs+=("$_label" "$ref_url")
-            fi
-        done <<< "$raw_sel"
-        [ ${#hist_pairs[@]} -gt 0 ] && record_history_batch "${hist_pairs[@]}"
+        if echo "$raw_sel" | grep -q $'\t__ALL_SPOTIFY__$'; then
+            while IFS=$'\t' read -r _label ref_url; do
+                if [ -n "$ref_url" ]; then
+                    selected_urls+=("$ref_url")
+                    PLAY_ITEM_TITLES+=("$_label")
+                fi
+            done <<< "$parsed_tracks"
+        else
+            while IFS=$'\t' read -r _label ref_url; do
+                if [ -n "$ref_url" ] && [ "$ref_url" != "__ALL_SPOTIFY__" ]; then
+                    selected_urls+=("$ref_url")
+                    PLAY_ITEM_TITLES+=("$_label")
+                    hist_pairs+=("$_label" "$ref_url")
+                fi
+            done <<< "$raw_sel"
+            [ ${#hist_pairs[@]} -gt 0 ] && record_history_batch "${hist_pairs[@]}"
+        fi
 
+        [ ${#selected_urls[@]} -eq 0 ] && break
+
+        choose_action "${#selected_urls[@]}"
+        case "$SELECTED_ACTION" in
+            play_720)        play_videos "720" "${selected_urls[@]}" ;;
+            play_1080)       play_videos "1080" "${selected_urls[@]}" ;;
+            play_480)        play_videos "480" "${selected_urls[@]}" ;;
+            play_audio)      play_videos "audio" "${selected_urls[@]}" ;;
+            down_720)        download_videos "720" "${selected_urls[@]}" ;;
+            down_1080)       download_videos "1080" "${selected_urls[@]}" ;;
+            down_mp3)        download_music "${selected_urls[@]}" ;;
+            down_chapters)   download_chapters "${selected_urls[@]}" ;;
+            down_section)    download_section "" "" "" "${selected_urls[@]}" ;;
+            down_transcript) download_transcript "${selected_urls[@]}" ;;
+            back)            PLAY_ITEM_TITLES=(); continue ;;
+            cancel)          PLAY_ITEM_TITLES=(); break ;;
+        esac
+    done
+}
+
+is_youtube_playlist_url() {
+    local url="${1:-}"
+    [[ "$url" =~ ^https?:// ]] || return 1
+    python3 - "$url" << 'EOF' 2>/dev/null
+import sys
+from urllib.parse import urlparse, parse_qs
+u = sys.argv[1].strip()
+p = urlparse(u)
+host = (p.hostname or "").lower()
+if not (host == "youtube.com" or host.endswith(".youtube.com")):
+    sys.exit(1)
+qs = parse_qs(p.query)
+list_vals = [v for v in qs.get("list", []) if v.strip()]
+if list_vals and ("/playlist" in p.path.lower() or "v" not in qs):
+    sys.exit(0)
+sys.exit(1)
+EOF
+}
+
+open_youtube_playlist() {
+    local target_url="$1"
+    local pl_limit=200
+    if [ "${SEARCH_LIMIT:-25}" -gt "$pl_limit" ] 2>/dev/null; then
+        pl_limit="$SEARCH_LIMIT"
+    fi
+
+    echo -ne "${C_YELLOW}${MSG_PLAYLIST_LOADING:-Cargando canciones de la playlist}...${C_RESET} \r"
+    local raw_pl
+    raw_pl=$("$BIN_YTDLP" \
+        ${COOKIE_YTDL_ARGS[@]+"${COOKIE_YTDL_ARGS[@]}"} \
+        ${FILTER_ARGS[@]+"${FILTER_ARGS[@]}"} \
+        "$target_url" \
+        --flat-playlist \
+        --playlist-end "$pl_limit" \
+        --skip-download \
+        --no-warnings \
+        --extractor-args "youtube:lang=${CURRENT_LANG}" \
+        --print "%(title)s [%(duration_string)s - %(uploader,channel,playlist_uploader,playlist_channel)s]	%(id)s	%(playlist_title)s" 2>/dev/null) || true
+
+    echo -ne "\033[2K\r"
+    if [ -z "$raw_pl" ]; then
+        echo -e "${C_RED}${MSG_NO_RESULTS:-No se encontraron resultados para:}${C_RESET} \"$target_url\""
+        return
+    fi
+
+    local pl_title=""
+    local parsed_pl=""
+    while IFS=$'\t' read -r t vid ptitle; do
+        [ -z "$vid" ] && continue
+        if [ -z "$pl_title" ] && [ -n "$ptitle" ] && [ "$ptitle" != "NA" ] && [ "$ptitle" != "None" ]; then
+            pl_title="$ptitle"
+        fi
+        parsed_pl+="${t}"$'\t'"${vid}"$'\n'
+    done <<< "$raw_pl"
+    parsed_pl="${parsed_pl%$'\n'}"
+
+    if [ -z "$parsed_pl" ]; then
+        echo -e "${C_RED}${MSG_NO_RESULTS:-No se encontraron resultados para:}${C_RESET} \"$target_url\""
+        return
+    fi
+
+    record_history "Playlist: ${pl_title:-$target_url}" "$target_url"
+
+    local pl_count
+    pl_count=$(echo "$parsed_pl" | wc -l | tr -d ' ')
+    local pl_menu="▶ [Toda la playlist (${pl_count}) — Reproducir/Descargar todo]"$'\t'"__ALL_PLAYLIST__"$'\n'"${parsed_pl}"
+
+    while true; do
+        local raw_sel=""
+        raw_sel=$(echo "$pl_menu" | "$BIN_FZF" \
+            --delimiter='\t' \
+            --with-nth=1 \
+            --multi \
+            --bind="ctrl-a:select-all" \
+            --prompt="${MSG_FZF_PROMPT:-▶ Selecciona video(s) > }" \
+            --header="${MSG_FZF_HEADER:-[Enter] Ver | [Tab] Marcar varios | [ESC] Salir | [Flechas] Navegar} | [Ctrl+A] Todos" \
+            --height=70% \
+            --reverse \
+            --border \
+            --info=inline) || true
+
+        [ -z "$raw_sel" ] && break
+
+        local selected_urls=()
+        local hist_pairs=()
+        PLAY_ITEM_TITLES=()
+        if echo "$raw_sel" | grep -q $'\t__ALL_PLAYLIST__$'; then
+            selected_urls=("$target_url")
+            PLAY_ITEM_TITLES=("Playlist: ${pl_title:-$target_url}")
+        else
+            while IFS=$'\t' read -r _label _vid; do
+                if [ -n "$_vid" ] && [ "$_vid" != "__ALL_PLAYLIST__" ]; then
+                    if [[ "$_vid" =~ ^https?:// ]]; then
+                        selected_urls+=("$_vid")
+                    else
+                        selected_urls+=("https://www.youtube.com/watch?v=${_vid}")
+                    fi
+                    PLAY_ITEM_TITLES+=("$_label")
+                    hist_pairs+=("$_label" "$_vid")
+                fi
+            done <<< "$raw_sel"
+            [ ${#hist_pairs[@]} -gt 0 ] && record_history_batch "${hist_pairs[@]}"
+        fi
         [ ${#selected_urls[@]} -eq 0 ] && break
 
         choose_action "${#selected_urls[@]}"
@@ -2174,6 +2349,10 @@ handle_direct_url() {
     local target_url="$1"
     if is_spotify_url "$target_url"; then
         open_spotify_url "$target_url"
+        return
+    fi
+    if is_youtube_playlist_url "$target_url"; then
+        open_youtube_playlist "$target_url"
         return
     fi
     local label="URL: ${target_url}"

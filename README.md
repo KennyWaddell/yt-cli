@@ -64,7 +64,7 @@ If you are familiar with terminal tools like `ytfzf`, here is how `YT-CLI` compa
 ## ✨ Key Features
 
 * 🔍 **Interactive Search:** Filter videos in real time by title, duration, and uploader using `fzf`.
-* 🎶 **Queue & Multi-Selection:** Mark multiple videos or songs with `Tab` in `fzf` to stream sequentially in MPV (`>` next / `<` prev) or download them in batch.
+* 🎶 **Queue & Multi-Selection:** Mark multiple videos or songs with `Tab` (or `Ctrl+A` for all) in `fzf` to stream sequentially in MPV (`>` next / `<` prev) or download them in batch.
 * 📋 **Smart Clipboard Detection:** If you copy a YouTube, TikTok, or Twitter/X link before launching `yt-cli`, it detects it and offers to open or download it immediately.
 * 🔄 **Persistent Results & Safe Navigation:** When a video finishes (or you press `q`), the search list **reappears instantly**. If you select a video by mistake, option `[0]` lets you return to your results with zero delay.
 * 📺 **Smart Resolution Selector:**
@@ -81,9 +81,9 @@ If you are familiar with terminal tools like `ytfzf`, here is how `YT-CLI` compa
   * **Automatic Resumption:** Network drops automatically resume where they left off (`--continue`).
   * **Folder Selector:** Save directly to system folders, external USB flash drives, or custom paths.
   * **MP4 Videos:** Universally compatible H.264 up to 1080p with embedded thumbnails.
-  * **Playlist Support:** Download full YouTube playlists in batch.
+  * **Playlist Support:** Preview YouTube playlists to pick specific tracks (or select the whole playlist from the top option) and skip unavailable items cleanly during batch downloads.
 * 🔄 **Built-in yt-dlp Updater:** Type `:u` or `:update` in the prompt (or run `yt-cli -u`) to instantly check and update `yt-dlp` to the latest official release whenever YouTube algorithms change.
-* 📜 **Local History & Playback Resume:** Remembers watched videos (`yt-cli -H` or `:h`) with LRU ordering and resumes playback at the exact second you left off (`--save-position-on-quit`). 100% private and stored locally.
+* 📜 **Local History & Playback Resume:** Remembers up to 200 recent items (`yt-cli -H` or `:h`) with multi-select support and resumes playback at the exact second you left off (`--save-position-on-quit`). 100% private and stored locally.
 * 🍪 **Browser Cookie Support:** Bypass age restrictions and bot check gates by passing session cookies from Brave, Chrome, Firefox, or Edge (`-c brave` / dropdown in GUI).
 * 🌐 **Multilingual System (10 Languages):** Native internationalization (`en`, `es`, `zh`, `hi`, `ar`, `pt`, `fr`, `de`, `ru`, `ja`) with automatic OS language detection, dynamic search language (`youtube:lang=...`), runtime switcher (`:lang` / GUI dropdown), and CLI flag (`--lang`).
 * ⏭️ **SponsorBlock Integration:** Automatically skip/remove sponsored segments on download (`-sb` / `--sponsorblock` + `--sb-profile basic|standard|all` on Linux, or profile selector in Windows GUI) and optionally mark segments as chapters in MPV (`--sb-mark`).
@@ -160,7 +160,7 @@ Run in any terminal:
 yt-cli
 ```
 1. Type keywords or paste a link.
-2. Navigate with arrow keys and press `Enter` (or `Tab` to select multiple).
+2. Navigate with arrow keys and press `Enter` (or `Tab` / `Ctrl+A` to select multiple).
 3. Choose your playback or download quality.
 
 ### 2. Direct Search or Channel Filtering

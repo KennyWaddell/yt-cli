@@ -224,7 +224,7 @@ def get_history_file():
 
 def load_history_data():
     path = get_history_file()
-    default_data = {"enabled": True, "max_items": 150, "history": []}
+    default_data = {"enabled": True, "max_items": 200, "history": []}
     if os.path.isfile(path):
         try:
             with open(path, "r", encoding="utf-8") as f:
@@ -233,9 +233,9 @@ def load_history_data():
                 raw_hist = data.get("history", [])
                 clean_hist = [it for it in raw_hist if isinstance(it, dict)] if isinstance(raw_hist, list) else []
                 try:
-                    max_items = int(data.get("max_items", 150))
+                    max_items = int(data.get("max_items", 200))
                 except (TypeError, ValueError):
-                    max_items = 150
+                    max_items = 200
                 max_items = max(1, min(max_items, 500))
                 return {
                     "enabled": bool(data.get("enabled", True)),
@@ -271,7 +271,7 @@ def record_history_item(title, channel, duration, video_id):
             "date": time.strftime("%d/%m/%Y %H:%M")
         }
         history.insert(0, item)
-        max_items = data.get("max_items", 150)
+        max_items = data.get("max_items", 200)
         data["history"] = history[:max_items]
         save_history_data(data)
 

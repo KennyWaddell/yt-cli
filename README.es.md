@@ -64,7 +64,7 @@ Si conoces herramientas de terminal como `ytfzf`, te preguntarás en qué se dif
 ## ✨ Características Principales
 
 * 🔍 **Buscador interactivo ultrarrápido:** Filtra en tiempo real por título, duración y canal mediante el teclado con `fzf`.
-* 🎶 **Cola de reproducción y selección múltiple:** Marca varios videos o canciones con la tecla `Tab` en `fzf` para reproducirlos en cola continua en MPV (`>` siguiente / `<` anterior) o descargarlos en lote.
+* 🎶 **Cola de reproducción y selección múltiple:** Marca varios videos o canciones con la tecla `Tab` (o `Ctrl+A` para todos) en `fzf` para reproducirlos en cola continua en MPV (`>` siguiente / `<` anterior) o descargarlos en lote.
 * 📋 **Detección automática del portapapeles:** Al arrancar, si tienes copiado un enlace de YouTube, TikTok, X (Twitter), etc., `yt-cli` lo detecta automáticamente y te ofrece abrirlo o descargarlo al instante.
 * 🔄 **Lista de resultados persistente y navegación segura:** Cuando un video termina (o pulsas `q` para cerrarlo), la lista de búsqueda anterior **reaparece al instante**. Además, si seleccionas un video por error en FZF, el menú de acciones incluye la opción `[0]` para cancelar y regresar inmediatamente a tus resultados sin recargar nada.
 * 📺 **Selector de resoluciones inteligente:**
@@ -81,9 +81,9 @@ Si conoces herramientas de terminal como `ytfzf`, te preguntarás en qué se dif
   * **Reanudación automática:** Si se interrumpe la conexión, retoma la descarga en el mismo punto sin perder datos (`--continue`).
   * **Selector de carpetas:** Permite guardar en tus carpetas del sistema, pendrives USB montados o rutas personalizadas.
   * **Videos en MP4:** Compatibles con cualquier reproductor, TV o móvil (con miniatura incrustada).
-  * **Soporte para Playlists:** Descarga listas completas en lote sin interrupciones.
+  * **Soporte para Playlists:** Previsualiza las canciones de una playlist de YouTube para elegir temas concretos (o elige la lista completa en la primera opción), saltando pistas no disponibles sin cortar el lote.
 * 🔄 **Actualizador integrado de yt-dlp:** Escribe `:u` o `:update` en el buscador interactivo (o ejecuta `yt-cli -u`) para actualizar `yt-dlp` a su versión más reciente cuando YouTube cambie sus algoritmos.
-* 📜 **Historial local y reanudación automática:** Recuerda tus últimos videos vistos (`yt-cli -H` o `:h`) con reordenamiento inteligente y retoma la reproducción exactamente en el segundo donde lo dejaste (`--save-position-on-quit`). Totalmente privado, local y configurable.
+* 📜 **Historial local y reanudación automática:** Guarda hasta 200 elementos recientes (`yt-cli -H` o `:h`) con selección múltiple y retoma la reproducción exactamente en el segundo donde lo dejaste (`--save-position-on-quit`). Totalmente privado, local y configurable.
 * 🍪 **Soporte de cookies de navegador:** Supera restricciones de edad o avisos de bot pasando cookies de Brave, Chrome, Firefox o Edge (`-c brave` / desplegable en GUI).
 * 🌐 **Sistema Multilingüe (10 Idiomas):** Internacionalización nativa (`en`, `es`, `zh`, `hi`, `ar`, `pt`, `fr`, `de`, `ru`, `ja`) con autodetección del idioma del sistema, resultados dinámicos (`youtube:lang=...`), selector en tiempo real (`:lang` / menú en GUI) y flag `--lang`.
 * ⏭️ **SponsorBlock integrado:** Salta o elimina segmentos patrocinados al descargar (`-sb` / `--sponsorblock` + `--sb-profile basic|standard|all` en Linux, o selector de perfil en Windows) y opción de marcarlos como capítulos en MPV (`--sb-mark`).
@@ -163,7 +163,7 @@ yt-cli
 *(O dale doble clic al icono **YT-CLI** en tu Escritorio).*
 
 1. Escribe tu búsqueda o pega cualquier enlace.
-2. Selecciona con las flechas y presiona `Enter`.
+2. Selecciona con las flechas y presiona `Enter` (o `Tab` / `Ctrl+A` para marcar varios).
 3. Elige la calidad de reproducción o descarga en el menú rápido.
 
 ### 2. Búsqueda directa o filtrado por canal

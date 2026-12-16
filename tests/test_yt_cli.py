@@ -669,14 +669,39 @@ class TestYtCliSuite(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp_hist:
             with mock.patch.object(yt_cli_gui, "get_config_dir", return_value=tmp_hist):
-                self.assertEqual(yt_cli_gui.load_history_data()["max_items"], 150)
+                self.assertEqual(yt_cli_gui.load_history_data()["max_items"], 200)
 
         with open(cli_path, "r", encoding="utf-8") as f:
             cli_src = f.read()
         hist_block = cli_src.split("show_history_menu()", 1)[1].split("clear_history()", 1)[0]
         self.assertIn("--multi", hist_block)
         self.assertIn("record_history_batch", hist_block)
-        self.assertIn("'max_items': 150", cli_src)
+        self.assertIn("is_youtube_playlist_url", hist_block)
+        self.assertIn("'max_items': 200", cli_src)
+        self.assertIn("open_youtube_playlist()", cli_src)
+        self.assertIn("__ALL_PLAYLIST__", cli_src)
+        self.assertIn("__ALL_SPOTIFY__", cli_src)
+        self.assertIn("ctrl-a:select-all", cli_src)
+        self.assertIn("_print_download_summary", cli_src)
+        self.assertIn("--ignore-errors", cli_src)
+        self.assertIn("MSG_DL_PARTIAL", cli_src)
+
+        pl_helper = "is_youtube_playlist_url()" + cli_src.split("is_youtube_playlist_url()", 1)[1].split("open_youtube_playlist()", 1)[0]
+        res_pl = subprocess.run(
+            [
+                "bash", "-c",
+                pl_helper + "\n"
+                "is_youtube_playlist_url 'https://music.youtube.com/playlist?list=PL123' && echo PL_OK\n"
+                "is_youtube_playlist_url 'https://www.youtube.com/watch?v=abc&list=PL123' || echo VID_SKIP\n"
+            ],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            timeout=5,
+        )
+        self.assertEqual(res_pl.returncode, 0)
+        self.assertIn("PL_OK", res_pl.stdout)
+        self.assertIn("VID_SKIP", res_pl.stdout)
 
         with tempfile.TemporaryDirectory() as tmp_sh:
             sh_hist = os.path.join(tmp_sh, "history.json")
@@ -698,7 +723,7 @@ class TestYtCliSuite(unittest.TestCase):
             self.assertEqual(res_b.returncode, 0)
             with open(sh_hist, "r", encoding="utf-8") as f:
                 saved = json.load(f)
-            self.assertEqual(saved["max_items"], 150)
+            self.assertEqual(saved["max_items"], 200)
             self.assertEqual([x["id"] for x in saved["history"]], ["id2"])
 
 
