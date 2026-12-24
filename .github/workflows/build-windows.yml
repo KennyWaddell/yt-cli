@@ -44,8 +44,11 @@ jobs:
           Remove-Item ffmpeg.zip -Force
 
           Write-Host "-> Descargando vulkan-1.dll oficial (LunarG VulkanRT)..."
-          curl.exe -fSL -A "Mozilla/5.0" "https://sdk.lunarg.com/sdk/download/1.3.296.0/windows/VulkanRT-1.3.296.0-Components.zip" -o "vulkan.zip"
-          7z e vulkan.zip -owindows\bin VulkanRT-1.3.296.0-Components\x64\vulkan-1.dll -r -y
+          curl.exe -fSL -A "Mozilla/5.0" "https://sdk.lunarg.com/sdk/download/latest/windows/vulkan-runtime-components.zip" -o "vulkan.zip"
+          7z e vulkan.zip -owindows\bin "*x64\vulkan-1.dll" -r -y
+          if (!(Test-Path "windows\bin\vulkan-1.dll")) {
+            7z e vulkan.zip -owindows\bin vulkan-1.dll -r -y
+          }
           Remove-Item vulkan.zip -Force
 
           Write-Host "-> Descargando mpv.exe universal Win7/8.1/10/11 (v0.37.0 20231126)..."

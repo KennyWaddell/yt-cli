@@ -23,7 +23,7 @@ URL_FFMPEG_ZIP = "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.z
 # (v0.37.0 sin dependencia estricta de AdjustWindowRectExForDpi de Windows 10)
 URL_MPV_7Z = "https://downloads.sourceforge.net/project/mpv-player-windows/64bit/mpv-x86_64-20231126-git-6898d57.7z"
 URL_MPV_FALLBACK = "https://github.com/shinchiro/mpv-winbuild-cmake/releases/download/20261111/mpv-x86_64-20261111-git-bcde6b93cc.7z"
-URL_VULKAN_ZIP = "https://sdk.lunarg.com/sdk/download/1.3.296.0/windows/VulkanRT-1.3.296.0-Components.zip"
+URL_VULKAN_ZIP = "https://sdk.lunarg.com/sdk/download/latest/windows/vulkan-runtime-components.zip"
 URL_7ZR = "https://www.7-zip.org/a/7zr.exe"
 
 
