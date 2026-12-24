@@ -196,13 +196,13 @@ parse_duration_to_seconds() {
     local raw="${1,,}"
     raw="${raw// /}"
     if [[ "$raw" =~ ^([0-9]+)h([0-9]+)m$ ]]; then
-        echo $(( ${BASH_REMATCH[1]} * 3600 + ${BASH_REMATCH[2]} * 60 ))
+        echo $(( BASH_REMATCH[1] * 3600 + BASH_REMATCH[2] * 60 ))
         return 0
     elif [[ "$raw" =~ ^([0-9]+)h$ ]]; then
-        echo $(( ${BASH_REMATCH[1]} * 3600 ))
+        echo $(( BASH_REMATCH[1] * 3600 ))
         return 0
     elif [[ "$raw" =~ ^([0-9]+)m$ ]]; then
-        echo $(( ${BASH_REMATCH[1]} * 60 ))
+        echo $(( BASH_REMATCH[1] * 60 ))
         return 0
     elif [[ "$raw" =~ ^([0-9]+)s?$ ]]; then
         echo "${BASH_REMATCH[1]}"
@@ -527,7 +527,7 @@ EOF
             --multi \
             --bind="ctrl-a:select-all" \
             --prompt="${MSG_HIST_PROMPT}" \
-            --header="${MSG_HIST_HEADER}" \
+            --header="${MSG_HIST_HEADER} | ${MSG_FZF_CTRL_A:-[Ctrl+A] Todos}" \
             --expect=ctrl-d,del \
             --height=60% \
             --reverse \
@@ -977,6 +977,7 @@ play_videos() {
         MPV_ARGS+=(
             "--hwdec=auto-safe"
             "--vo=gpu"
+            "--force-window=yes"
             "--ytdl-format=${ytdl_fmt}"
         )
         if [ "$SPONSORBLOCK_MARK" = "true" ]; then
@@ -1001,7 +1002,8 @@ play_videos() {
     fi
     if [ "$RECORD_STREAM" = "true" ]; then
         mkdir -p "$DEFAULT_DIR_VIDEOS"
-        local rec_file="${DEFAULT_DIR_VIDEOS}/stream_$(date +%Y%m%d_%H%M%S).ts"
+        local rec_file=""
+        rec_file="${DEFAULT_DIR_VIDEOS}/stream_$(date +%Y%m%d_%H%M%S).ts"
         MPV_ARGS+=("--stream-record=${rec_file}")
         echo -e "${C_YELLOW}● ${MSG_MPV_REC_ACTIVE:-Grabando stream en:} ${C_BOLD}${rec_file}${C_RESET}"
     fi
@@ -1088,11 +1090,23 @@ EOF
         echo -e "${C_GRAY}${MSG_MPV_SINGLE_TIPS}${C_RESET}\n"
     fi
 
-    "$BIN_MPV" "${MPV_ARGS[@]}" "${formatted_urls[@]}" || true
+    local mpv_rc=0
+    "$BIN_MPV" "${MPV_ARGS[@]}" "${formatted_urls[@]}" || mpv_rc=$?
+    if [ "$mpv_rc" -ne 0 ]; then
+        echo -e "${C_RED}✖ ${MSG_MPV_ERR_EXIT:-El reproductor MPV se cerró con error (código} ${mpv_rc}).${C_RESET}"
+        sleep 2
+    fi
     for tmp_m3u in "${tmp_playlists[@]+"${tmp_playlists[@]}"}"; do
         [ -n "$tmp_m3u" ] && rm -f "$tmp_m3u"
     done
     echo ""
+}
+
+_playlist_had_new_files() {
+    local dest_dir="$1"
+    local marker_file="$2"
+    [ -f "$marker_file" ] && [ -d "$dest_dir" ] || return 1
+    find "$dest_dir" -maxdepth 2 -type f -newer "$marker_file" -print -quit 2>/dev/null | grep -q .
 }
 
 _print_download_summary() {
@@ -1143,8 +1157,10 @@ download_videos() {
     local failed_items=()
     for t in "${targets[@]}"; do
         local pl_err_flag=()
+        local dl_marker=""
         if [[ "$t" == *"list="* ]]; then
             pl_err_flag=("--ignore-errors")
+            dl_marker=$(mktemp)
         fi
         if "$BIN_YTDLP" \
             ${COOKIE_YTDL_ARGS[@]+"${COOKIE_YTDL_ARGS[@]}"} \
@@ -1161,15 +1177,18 @@ download_videos() {
             "$t"; then
             ok_count=$((ok_count + 1))
         else
+            if [ -n "$dl_marker" ] && _playlist_had_new_files "$dest_dir" "$dl_marker"; then
+                ok_count=$((ok_count + 1))
+            fi
             failed_items+=("$t")
         fi
+        [ -n "$dl_marker" ] && rm -f "$dl_marker"
     done
 
     _print_download_summary "$ok_count" "$dest_dir" "${MSG_DL_SUCCESS_NOTIFY}" "${MSG_DL_SUCCESS_MSG}" ${failed_items[@]+"${failed_items[@]}"}
 
     echo -ne "${C_YELLOW}${MSG_HELP_PRESS_ENTER}${C_RESET}"
-    local dummy=""
-    if [ -t 0 ]; then read -r dummy; else read -r dummy </dev/tty; fi
+    if [ -t 0 ]; then read -r _; else read -r _ </dev/tty; fi
 }
 
 # 8. Descarga optimizada de audio (MP3 / M4A / Opus / FLAC / Reanudación)
@@ -1277,8 +1296,10 @@ download_music() {
     local failed_items=()
     for t in "${targets[@]}"; do
         local pl_err_flag=()
+        local dl_marker=""
         if [[ "$t" == *"list="* ]]; then
             pl_err_flag=("--ignore-errors")
+            dl_marker=$(mktemp)
         fi
         if "$BIN_YTDLP" \
             ${COOKIE_YTDL_ARGS[@]+"${COOKIE_YTDL_ARGS[@]}"} \
@@ -1294,8 +1315,12 @@ download_music() {
             "$t"; then
             ok_count=$((ok_count + 1))
         else
+            if [ -n "$dl_marker" ] && _playlist_had_new_files "$dest_dir" "$dl_marker"; then
+                ok_count=$((ok_count + 1))
+            fi
             failed_items+=("$t")
         fi
+        [ -n "$dl_marker" ] && rm -f "$dl_marker"
     done
 
     if [ "$embed_lyrics" = "true" ] && [ -s "$lyrics_list_file" ]; then
@@ -1438,8 +1463,7 @@ EOF
     _print_download_summary "$ok_count" "$dest_dir" "${MSG_DL_MUSIC_NOTIFY_TITLE}" "${MSG_DL_MUSIC_NOTIFY_MSG}" ${failed_items[@]+"${failed_items[@]}"}
 
     echo -ne "${C_YELLOW}${MSG_HELP_PRESS_ENTER}${C_RESET}"
-    local dummy=""
-    if [ -t 0 ]; then read -r dummy; else read -r dummy </dev/tty; fi
+    if [ -t 0 ]; then read -r _; else read -r _ </dev/tty; fi
 }
 
 # 8b. Descarga optimizada dividida por capítulos (Álbumes / Podcasts / Cursos)
@@ -1486,61 +1510,32 @@ download_chapters() {
     echo -e "${C_GRAY}${MSG_DL_SAVING_IN} ${dest_dir}/${C_RESET}\n"
 
     local has_error=0
+    local chap_fmt_args=()
+    if [ "$format_type" = "mp3" ]; then
+        chap_fmt_args=(--extract-audio --audio-format mp3 --audio-quality 320k)
+    elif [ "$format_type" = "m4a" ]; then
+        chap_fmt_args=(--extract-audio --audio-format m4a)
+    else
+        local height="$format_type"
+        local ytdl_fmt="bestvideo[vcodec^=avc1][height<=${height}][fps<=30]+bestaudio[ext=m4a]/bestvideo[vcodec^=avc1][height<=${height}]+bestaudio[ext=m4a]/bestvideo[height<=${height}]+bestaudio[ext=m4a]/bestvideo[height<=${height}]+bestaudio/best[height<=${height}]/best"
+        chap_fmt_args=(-f "${ytdl_fmt}" --merge-output-format mp4)
+    fi
+
     for t in "${targets[@]}"; do
-        if [ "$format_type" = "mp3" ]; then
-            if ! "$BIN_YTDLP" \
-                ${COOKIE_YTDL_ARGS[@]+"${COOKIE_YTDL_ARGS[@]}"} \
-                ${EXTRA_YTDL_ARGS[@]+"${EXTRA_YTDL_ARGS[@]}"} \
-                -c \
-                --download-archive "${ARCHIVE_FILE}" \
-                --split-chapters \
-                --extract-audio \
-                --audio-format mp3 \
-                --audio-quality 320k \
-                --embed-thumbnail \
-                --embed-metadata \
-                --no-warnings \
-                -o "chapter:${dest_dir}/%(title)s/%(section_number)02d - %(section_title)s.%(ext)s" \
-                -o "${dest_dir}/%(title)s.%(ext)s" \
-                "$t"; then
-                has_error=1
-            fi
-        elif [ "$format_type" = "m4a" ]; then
-            if ! "$BIN_YTDLP" \
-                ${COOKIE_YTDL_ARGS[@]+"${COOKIE_YTDL_ARGS[@]}"} \
-                ${EXTRA_YTDL_ARGS[@]+"${EXTRA_YTDL_ARGS[@]}"} \
-                -c \
-                --download-archive "${ARCHIVE_FILE}" \
-                --split-chapters \
-                --extract-audio \
-                --audio-format m4a \
-                --embed-thumbnail \
-                --embed-metadata \
-                --no-warnings \
-                -o "chapter:${dest_dir}/%(title)s/%(section_number)02d - %(section_title)s.%(ext)s" \
-                -o "${dest_dir}/%(title)s.%(ext)s" \
-                "$t"; then
-                has_error=1
-            fi
-        else
-            local height="$format_type"
-            local ytdl_fmt="bestvideo[vcodec^=avc1][height<=${height}][fps<=30]+bestaudio[ext=m4a]/bestvideo[vcodec^=avc1][height<=${height}]+bestaudio[ext=m4a]/bestvideo[height<=${height}]+bestaudio[ext=m4a]/bestvideo[height<=${height}]+bestaudio/best[height<=${height}]/best"
-            if ! "$BIN_YTDLP" \
-                ${COOKIE_YTDL_ARGS[@]+"${COOKIE_YTDL_ARGS[@]}"} \
-                ${EXTRA_YTDL_ARGS[@]+"${EXTRA_YTDL_ARGS[@]}"} \
-                -c \
-                --download-archive "${ARCHIVE_FILE}" \
-                --split-chapters \
-                -f "${ytdl_fmt}" \
-                --merge-output-format mp4 \
-                --embed-thumbnail \
-                --embed-metadata \
-                --no-warnings \
-                -o "chapter:${dest_dir}/%(title)s/%(section_number)02d - %(section_title)s.%(ext)s" \
-                -o "${dest_dir}/%(title)s.%(ext)s" \
-                "$t"; then
-                has_error=1
-            fi
+        if ! "$BIN_YTDLP" \
+            ${COOKIE_YTDL_ARGS[@]+"${COOKIE_YTDL_ARGS[@]}"} \
+            ${EXTRA_YTDL_ARGS[@]+"${EXTRA_YTDL_ARGS[@]}"} \
+            -c \
+            --download-archive "${ARCHIVE_FILE}" \
+            --split-chapters \
+            "${chap_fmt_args[@]}" \
+            --embed-thumbnail \
+            --embed-metadata \
+            --no-warnings \
+            -o "chapter:${dest_dir}/%(title)s/%(section_number)02d - %(section_title)s.%(ext)s" \
+            -o "${dest_dir}/%(title)s.%(ext)s" \
+            "$t"; then
+            has_error=1
         fi
     done
 
@@ -1552,8 +1547,7 @@ download_chapters() {
     fi
 
     echo -ne "${C_YELLOW}${MSG_HELP_PRESS_ENTER}${C_RESET}"
-    local dummy=""
-    if [ -t 0 ]; then read -r dummy; else read -r dummy </dev/tty; fi
+    if [ -t 0 ]; then read -r _; else read -r _ </dev/tty; fi
 }
 
 # 8c. Descarga de fragmentos por rango de tiempo (--download-sections)
@@ -1697,8 +1691,7 @@ download_section() {
     fi
 
     echo -ne "${C_YELLOW}${MSG_HELP_PRESS_ENTER}${C_RESET}"
-    local dummy=""
-    if [ -t 0 ]; then read -r dummy; else read -r dummy </dev/tty; fi
+    if [ -t 0 ]; then read -r _; else read -r _ </dev/tty; fi
 }
 
 # 8d. Extracción limpia de subtítulos y transcripciones de texto (--write-auto-subs --skip-download)
@@ -1771,8 +1764,7 @@ EOF
     fi
 
     echo -ne "${C_YELLOW}${MSG_HELP_PRESS_ENTER}${C_RESET}"
-    local dummy=""
-    if [ -t 0 ]; then read -r dummy; else read -r dummy </dev/tty; fi
+    if [ -t 0 ]; then read -r _; else read -r _ </dev/tty; fi
 }
 
 # 8e. Actualización de yt-dlp
@@ -1930,7 +1922,8 @@ play_iptv_streams() {
     [ "$PIP_MODE" = "true" ] && MPV_ARGS+=("--ontop" "--autofit=480x270")
     if [ "$RECORD_STREAM" = "true" ]; then
         mkdir -p "$DEFAULT_DIR_VIDEOS"
-        local rec_file="${DEFAULT_DIR_VIDEOS}/iptv_$(date +%Y%m%d_%H%M%S).ts"
+        local rec_file=""
+        rec_file="${DEFAULT_DIR_VIDEOS}/iptv_$(date +%Y%m%d_%H%M%S).ts"
         MPV_ARGS+=("--stream-record=${rec_file}")
         echo -e "${C_YELLOW}● ${MSG_MPV_REC_ACTIVE:-Grabando stream en:} ${C_BOLD}${rec_file}${C_RESET}"
     fi
@@ -2020,7 +2013,7 @@ EOF
     echo -ne "\033[2K\r"
 
     if [ -z "$parsed_channels" ]; then
-        if [[ "${src,,}" =~ \.m3u8([?#].*)?$ ]] || [ -f "$src" ]; then
+        if [[ "${src,,}" =~ \.m3u8([?#].*)?$ ]]; then
             printf '%s\n' "$src" > "$last_iptv_file" 2>/dev/null || true
             record_history "IPTV: ${src} [IPTV - LIVE]" "$src"
             play_iptv_streams "$src"
@@ -2050,12 +2043,14 @@ EOF
         fi
 
         local chosen_urls=()
+        local iptv_hist_pairs=()
         while IFS=$'\t' read -r _label stream_url; do
             if [ -n "$stream_url" ]; then
                 chosen_urls+=("$stream_url")
-                record_history "$_label" "$stream_url"
+                iptv_hist_pairs+=("$_label" "$stream_url")
             fi
         done <<< "$raw_sel"
+        [ ${#iptv_hist_pairs[@]} -gt 0 ] && record_history_batch "${iptv_hist_pairs[@]}"
 
         if [ ${#chosen_urls[@]} -gt 0 ]; then
             play_iptv_streams "${chosen_urls[@]}"
@@ -2068,6 +2063,81 @@ is_spotify_url() {
     local src="${1:-}"
     [[ "${src,,}" =~ ^https?://open\.spotify\.com/(intl-[a-z-]+/)?(playlist|album|track)/[a-z0-9]+([?#].*)?$ ]] || \
     [[ "${src,,}" =~ ^spotify:(playlist|album|track):[a-z0-9]+$ ]]
+}
+
+_run_track_selector_loop() {
+    local menu_data="$1"
+    local all_token="$2"
+    local all_items_data="$3"
+    local all_url="$4"
+    local all_title="$5"
+    local prompt_msg="$6"
+    local is_yt_playlist="${7:-0}"
+
+    while true; do
+        local raw_sel=""
+        raw_sel=$(echo "$menu_data" | "$BIN_FZF" \
+            --delimiter='\t' \
+            --with-nth=1 \
+            --multi \
+            --bind="ctrl-a:select-all" \
+            --prompt="${prompt_msg}" \
+            --header="${MSG_FZF_HEADER:-[Enter] Ver | [Tab] Marcar varios | [ESC] Salir | [Flechas] Navegar} | ${MSG_FZF_CTRL_A:-[Ctrl+A] Todos}" \
+            --height=70% \
+            --reverse \
+            --border \
+            --info=inline) || true
+
+        [ -z "$raw_sel" ] && break
+
+        local selected_urls=()
+        local hist_pairs=()
+        PLAY_ITEM_TITLES=()
+        if echo "$raw_sel" | grep -q $'\t'"${all_token}"'$'; then
+            if [ -n "$all_url" ]; then
+                selected_urls=("$all_url")
+                PLAY_ITEM_TITLES=("$all_title")
+            else
+                while IFS=$'\t' read -r _label ref_url; do
+                    if [ -n "$ref_url" ]; then
+                        selected_urls+=("$ref_url")
+                        PLAY_ITEM_TITLES+=("$_label")
+                    fi
+                done <<< "$all_items_data"
+            fi
+        else
+            while IFS=$'\t' read -r _label ref_id; do
+                if [ -n "$ref_id" ] && [ "$ref_id" != "$all_token" ]; then
+                    if [ "$is_yt_playlist" = "1" ] && ! [[ "$ref_id" =~ ^https?:// ]]; then
+                        selected_urls+=("https://www.youtube.com/watch?v=${ref_id}")
+                    else
+                        selected_urls+=("$ref_id")
+                    fi
+                    PLAY_ITEM_TITLES+=("$_label")
+                    hist_pairs+=("$_label" "$ref_id")
+                fi
+            done <<< "$raw_sel"
+            [ ${#hist_pairs[@]} -gt 0 ] && record_history_batch "${hist_pairs[@]}"
+        fi
+
+        [ ${#selected_urls[@]} -eq 0 ] && break
+
+        choose_action "${#selected_urls[@]}"
+        case "$SELECTED_ACTION" in
+            play_720)        play_videos "720" "${selected_urls[@]}" ;;
+            play_1080)       play_videos "1080" "${selected_urls[@]}" ;;
+            play_480)        play_videos "480" "${selected_urls[@]}" ;;
+            play_audio)      play_videos "audio" "${selected_urls[@]}" ;;
+            down_720)        download_videos "720" "${selected_urls[@]}" ;;
+            down_1080)       download_videos "1080" "${selected_urls[@]}" ;;
+            down_mp3)        download_music "${selected_urls[@]}" ;;
+            down_chapters)   download_chapters "${selected_urls[@]}" ;;
+            down_section)    download_section "" "" "" "${selected_urls[@]}" ;;
+            down_transcript) download_transcript "${selected_urls[@]}" ;;
+            back)            PLAY_ITEM_TITLES=(); continue ;;
+            cancel)          PLAY_ITEM_TITLES=(); break ;;
+        esac
+    done
 }
 
 open_spotify_url() {
@@ -2161,63 +2231,11 @@ EOF
 
     local sp_count
     sp_count=$(echo "$parsed_tracks" | wc -l | tr -d ' ')
-    local sp_menu="▶ [Toda la playlist (${sp_count}) — Reproducir/Descargar todo]"$'\t'"__ALL_SPOTIFY__"$'\n'"${parsed_tracks}"
+    local sp_tpl="${MSG_PLAYLIST_ALL_TEXT:-Toda la playlist (%s) — Reproducir/Descargar todo}"
+    local sp_all_label="▶ [${sp_tpl//%s/$sp_count}]"
+    local sp_menu="${sp_all_label}"$'\t'"__ALL_SPOTIFY__"$'\n'"${parsed_tracks}"
 
-    while true; do
-        local raw_sel=""
-        raw_sel=$(echo "$sp_menu" | "$BIN_FZF" \
-            --delimiter='\t' \
-            --with-nth=1 \
-            --multi \
-            --bind="ctrl-a:select-all" \
-            --prompt="${MSG_FZF_PROMPT:-▶ Selecciona pista(s) > }" \
-            --header="${MSG_FZF_HEADER:-[Enter] Ver | [Tab] Marcar varios | [ESC] Salir | [Flechas] Navegar} | [Ctrl+A] Todos" \
-            --height=70% \
-            --reverse \
-            --border \
-            --info=inline) || true
-
-        [ -z "$raw_sel" ] && break
-
-        local selected_urls=()
-        local hist_pairs=()
-        PLAY_ITEM_TITLES=()
-        if echo "$raw_sel" | grep -q $'\t__ALL_SPOTIFY__$'; then
-            while IFS=$'\t' read -r _label ref_url; do
-                if [ -n "$ref_url" ]; then
-                    selected_urls+=("$ref_url")
-                    PLAY_ITEM_TITLES+=("$_label")
-                fi
-            done <<< "$parsed_tracks"
-        else
-            while IFS=$'\t' read -r _label ref_url; do
-                if [ -n "$ref_url" ] && [ "$ref_url" != "__ALL_SPOTIFY__" ]; then
-                    selected_urls+=("$ref_url")
-                    PLAY_ITEM_TITLES+=("$_label")
-                    hist_pairs+=("$_label" "$ref_url")
-                fi
-            done <<< "$raw_sel"
-            [ ${#hist_pairs[@]} -gt 0 ] && record_history_batch "${hist_pairs[@]}"
-        fi
-
-        [ ${#selected_urls[@]} -eq 0 ] && break
-
-        choose_action "${#selected_urls[@]}"
-        case "$SELECTED_ACTION" in
-            play_720)        play_videos "720" "${selected_urls[@]}" ;;
-            play_1080)       play_videos "1080" "${selected_urls[@]}" ;;
-            play_480)        play_videos "480" "${selected_urls[@]}" ;;
-            play_audio)      play_videos "audio" "${selected_urls[@]}" ;;
-            down_720)        download_videos "720" "${selected_urls[@]}" ;;
-            down_1080)       download_videos "1080" "${selected_urls[@]}" ;;
-            down_mp3)        download_music "${selected_urls[@]}" ;;
-            down_chapters)   download_chapters "${selected_urls[@]}" ;;
-            down_section)    download_section "" "" "" "${selected_urls[@]}" ;;
-            down_transcript) download_transcript "${selected_urls[@]}" ;;
-            back)            PLAY_ITEM_TITLES=(); continue ;;
-            cancel)          PLAY_ITEM_TITLES=(); break ;;
-        esac
-    done
+    _run_track_selector_loop "$sp_menu" "__ALL_SPOTIFY__" "$parsed_tracks" "" "" "${MSG_FZF_PROMPT:-▶ Selecciona pista(s) > }" 0
 }
 
 is_youtube_playlist_url() {
@@ -2257,7 +2275,7 @@ open_youtube_playlist() {
         --skip-download \
         --no-warnings \
         --extractor-args "youtube:lang=${CURRENT_LANG}" \
-        --print "%(title)s [%(duration_string)s - %(uploader,channel,playlist_uploader,playlist_channel)s]	%(id)s	%(playlist_title)s" 2>/dev/null) || true
+        --print "%(id)s	%(playlist_title)s	%(title)s [%(duration_string)s - %(uploader,channel,playlist_uploader,playlist_channel)s]" 2>/dev/null) || true
 
     echo -ne "\033[2K\r"
     if [ -z "$raw_pl" ]; then
@@ -2267,8 +2285,9 @@ open_youtube_playlist() {
 
     local pl_title=""
     local parsed_pl=""
-    while IFS=$'\t' read -r t vid ptitle; do
+    while IFS=$'\t' read -r vid ptitle t; do
         [ -z "$vid" ] && continue
+        t="${t//$'\t'/ }"
         if [ -z "$pl_title" ] && [ -n "$ptitle" ] && [ "$ptitle" != "NA" ] && [ "$ptitle" != "None" ]; then
             pl_title="$ptitle"
         fi
@@ -2285,62 +2304,11 @@ open_youtube_playlist() {
 
     local pl_count
     pl_count=$(echo "$parsed_pl" | wc -l | tr -d ' ')
-    local pl_menu="▶ [Toda la playlist (${pl_count}) — Reproducir/Descargar todo]"$'\t'"__ALL_PLAYLIST__"$'\n'"${parsed_pl}"
+    local pl_tpl="${MSG_PLAYLIST_ALL_TEXT:-Toda la playlist (%s) — Reproducir/Descargar todo}"
+    local pl_all_label="▶ [${pl_tpl//%s/$pl_count}]"
+    local pl_menu="${pl_all_label}"$'\t'"__ALL_PLAYLIST__"$'\n'"${parsed_pl}"
 
-    while true; do
-        local raw_sel=""
-        raw_sel=$(echo "$pl_menu" | "$BIN_FZF" \
-            --delimiter='\t' \
-            --with-nth=1 \
-            --multi \
-            --bind="ctrl-a:select-all" \
-            --prompt="${MSG_FZF_PROMPT:-▶ Selecciona video(s) > }" \
-            --header="${MSG_FZF_HEADER:-[Enter] Ver | [Tab] Marcar varios | [ESC] Salir | [Flechas] Navegar} | [Ctrl+A] Todos" \
-            --height=70% \
-            --reverse \
-            --border \
-            --info=inline) || true
-
-        [ -z "$raw_sel" ] && break
-
-        local selected_urls=()
-        local hist_pairs=()
-        PLAY_ITEM_TITLES=()
-        if echo "$raw_sel" | grep -q $'\t__ALL_PLAYLIST__$'; then
-            selected_urls=("$target_url")
-            PLAY_ITEM_TITLES=("Playlist: ${pl_title:-$target_url}")
-        else
-            while IFS=$'\t' read -r _label _vid; do
-                if [ -n "$_vid" ] && [ "$_vid" != "__ALL_PLAYLIST__" ]; then
-                    if [[ "$_vid" =~ ^https?:// ]]; then
-                        selected_urls+=("$_vid")
-                    else
-                        selected_urls+=("https://www.youtube.com/watch?v=${_vid}")
-                    fi
-                    PLAY_ITEM_TITLES+=("$_label")
-                    hist_pairs+=("$_label" "$_vid")
-                fi
-            done <<< "$raw_sel"
-            [ ${#hist_pairs[@]} -gt 0 ] && record_history_batch "${hist_pairs[@]}"
-        fi
-        [ ${#selected_urls[@]} -eq 0 ] && break
-
-        choose_action "${#selected_urls[@]}"
-        case "$SELECTED_ACTION" in
-            play_720)        play_videos "720" "${selected_urls[@]}" ;;
-            play_1080)       play_videos "1080" "${selected_urls[@]}" ;;
-            play_480)        play_videos "480" "${selected_urls[@]}" ;;
-            play_audio)      play_videos "audio" "${selected_urls[@]}" ;;
-            down_720)        download_videos "720" "${selected_urls[@]}" ;;
-            down_1080)       download_videos "1080" "${selected_urls[@]}" ;;
-            down_mp3)        download_music "${selected_urls[@]}" ;;
-            down_chapters)   download_chapters "${selected_urls[@]}" ;;
-            down_section)    download_section "" "" "" "${selected_urls[@]}" ;;
-            down_transcript) download_transcript "${selected_urls[@]}" ;;
-            back)            PLAY_ITEM_TITLES=(); continue ;;
-            cancel)          PLAY_ITEM_TITLES=(); break ;;
-        esac
-    done
+    _run_track_selector_loop "$pl_menu" "__ALL_PLAYLIST__" "" "$target_url" "Playlist: ${pl_title:-$target_url}" "${MSG_FZF_PROMPT:-▶ Selecciona video(s) > }" 1
 }
 
 # Guardar enlace directo/playlist en historial y mostrar menú de acciones

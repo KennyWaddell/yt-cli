@@ -25,6 +25,7 @@ MSG_EXITING_LIST="Exiting current results list..."
 MSG_SELECTED_ITEMS="Selected items:"
 MSG_FZF_PROMPT="▶ Select video(s) > "
 MSG_FZF_HEADER="[Enter] Play | [Tab] Multi-select | [ESC] Exit | [Arrows] Navigate"
+MSG_FZF_CTRL_A="[Ctrl+A] All"
 
 # --- Clipboard ---
 MSG_CLIPBOARD_DETECTED="📋 Media link detected in clipboard:"
@@ -61,6 +62,7 @@ MSG_MPV_PLAY_360="▶ Playing in 360p (H.264 / 30fps)..."
 MSG_MPV_PLAY_480="▶ Playing in 480p (H.264 / 30fps)..."
 MSG_MPV_PLAY_720="▶ Playing in 720p (H.264 / auto-safe)..."
 MSG_MPV_PLAY_1080="▶ Playing in 1080p at 30fps (H.264 / auto-safe, fallback 720p)..."
+MSG_MPV_ERR_EXIT="MPV player exited with an error (code"
 
 # --- Downloads ---
 MSG_DL_DEST_TITLE="Destination folder for download:"
@@ -243,4 +245,6 @@ MSG_IPTV_FZF_HEADER="[Enter] Watch | [Tab] Multi-select | [ESC] Back"
 MSG_IPTV_LAST="Last playlist:"
 MSG_SPOTIFY_LOADING="Loading public Spotify tracks..."
 MSG_SPOTIFY_EMPTY="Could not read public tracks from that Spotify link."
+MSG_PLAYLIST_LOADING="Loading playlist tracks..."
+MSG_PLAYLIST_ALL_TEXT="Full playlist (%s) — Play/Download all"
 MSG_IPTV_PROMPT_LAST="Paste new URL/.m3u, [Enter] for last or [0] to go back: "

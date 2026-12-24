@@ -1,4 +1,3 @@
-# -*- coding: utf-8 -*-
 """
 Paquete modular de idiomas para YT-CLI (Windows GUI).
 Soporta los 10 idiomas más hablados / usados y facilita contribuciones externas.

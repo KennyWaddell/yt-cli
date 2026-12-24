@@ -1,5 +1,4 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """
 Suite de tests automatizados para YT-CLI (Linux CLI + Windows GUI).
 Valida sintaxis, lógica de formatos, paridad de idiomas (i18n) y reglas de seguridad.
@@ -54,7 +53,7 @@ class TestYtCliSuite(unittest.TestCase):
             if fname.endswith(".sh"):
                 targets.append(os.path.join(LANG_DIR, fname))
         for path in targets:
-            res = subprocess.run(["bash", "-n", path], capture_output=True, text=True)
+            res = subprocess.run(["bash", "-n", path], capture_output=True, text=True, check=False)
             self.assertEqual(res.returncode, 0, f"Error de sintaxis en {path}: {res.stderr}")
 
     def test_windows_locales_completeness(self):
@@ -604,8 +603,10 @@ class TestYtCliSuite(unittest.TestCase):
         fake_proc = mock.MagicMock()
         fake_proc.returncode = 0
         fake_proc.communicate.return_value = (
-            "Cancion 1\tArtista A\t3:10\tvideoId0001\tMi Playlist YT\n"
-            "Cancion 2\tArtista B\t4:05\tvideoId0002\tMi Playlist YT\n",
+            (
+                "Cancion 1\tArtista A\t3:10\tvideoId0001\tMi Playlist YT\n"
+                "Cancion 2\tArtista B\t4:05\tvideoId0002\tMi Playlist YT\n"
+            ),
             ""
         )
         pl_url = "https://www.youtube.com/playlist?list=PLtest12345"
@@ -637,39 +638,37 @@ class TestYtCliSuite(unittest.TestCase):
 
     def test_corrupt_settings_history_and_cli_unknown_flag(self):
         """load_settings/load_history_data normalizan JSON hostiles y bin/yt-cli rechaza flags desconocidos."""
-        with tempfile.TemporaryDirectory() as tmp:
-            with mock.patch.object(yt_cli_gui, "get_config_dir", return_value=tmp):
-                for payload in ("[]", "null", "123", '{"lang": 999, "theme": "neon", "sponsorblock": "yes"}'):
-                    with open(yt_cli_gui.get_settings_file(), "w", encoding="utf-8") as f:
-                        f.write(payload)
-                    cfg = yt_cli_gui.load_settings()
-                    self.assertIsInstance(cfg, dict)
-                    self.assertIn(cfg["theme"], yt_cli_gui.THEMES)
-                    self.assertIn(cfg["lang"], {code for code, _ in yt_cli_gui.LANG_OPTIONS})
-                    self.assertIsInstance(cfg["sponsorblock"], bool)
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(yt_cli_gui, "get_config_dir", return_value=tmp):
+            for payload in ("[]", "null", "123", '{"lang": 999, "theme": "neon", "sponsorblock": "yes"}'):
+                with open(yt_cli_gui.get_settings_file(), "w", encoding="utf-8") as f:
+                    f.write(payload)
+                cfg = yt_cli_gui.load_settings()
+                self.assertIsInstance(cfg, dict)
+                self.assertIn(cfg["theme"], yt_cli_gui.THEMES)
+                self.assertIn(cfg["lang"], {code for code, _ in yt_cli_gui.LANG_OPTIONS})
+                self.assertIsInstance(cfg["sponsorblock"], bool)
 
-                for payload in ("[]", "null", '{"enabled": true, "history": "oops", "max_items": "10"}'):
-                    with open(yt_cli_gui.get_history_file(), "w", encoding="utf-8") as f:
-                        f.write(payload)
-                    yt_cli_gui.record_history_item("Video", "Canal", "1:00", "vid_safe_1")
-                    hdata = yt_cli_gui.load_history_data()
-                    self.assertIsInstance(hdata["history"], list)
-                    self.assertEqual(hdata["history"][0]["id"], "vid_safe_1")
+            for payload in ("[]", "null", '{"enabled": true, "history": "oops", "max_items": "10"}'):
+                with open(yt_cli_gui.get_history_file(), "w", encoding="utf-8") as f:
+                    f.write(payload)
+                yt_cli_gui.record_history_item("Video", "Canal", "1:00", "vid_safe_1")
+                hdata = yt_cli_gui.load_history_data()
+                self.assertIsInstance(hdata["history"], list)
+                self.assertEqual(hdata["history"][0]["id"], "vid_safe_1")
 
         cli_path = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "bin", "yt-cli")
         res = subprocess.run(
             [cli_path, "--invalid-flag-xyz"],
             stdin=subprocess.DEVNULL,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            capture_output=True,
             text=True,
             timeout=5,
+            check=False,
         )
         self.assertEqual(res.returncode, 1)
 
-        with tempfile.TemporaryDirectory() as tmp_hist:
-            with mock.patch.object(yt_cli_gui, "get_config_dir", return_value=tmp_hist):
-                self.assertEqual(yt_cli_gui.load_history_data()["max_items"], 200)
+        with tempfile.TemporaryDirectory() as tmp_hist, mock.patch.object(yt_cli_gui, "get_config_dir", return_value=tmp_hist):
+            self.assertEqual(yt_cli_gui.load_history_data()["max_items"], 200)
 
         with open(cli_path, "r", encoding="utf-8") as f:
             cli_src = f.read()
@@ -683,8 +682,14 @@ class TestYtCliSuite(unittest.TestCase):
         self.assertIn("__ALL_SPOTIFY__", cli_src)
         self.assertIn("ctrl-a:select-all", cli_src)
         self.assertIn("_print_download_summary", cli_src)
+        self.assertIn("_playlist_had_new_files", cli_src)
+        self.assertIn("_run_track_selector_loop", cli_src)
         self.assertIn("--ignore-errors", cli_src)
         self.assertIn("MSG_DL_PARTIAL", cli_src)
+        self.assertIn("MSG_PLAYLIST_ALL_TEXT", cli_src)
+        self.assertIn("--force-window=yes", cli_src)
+        self.assertIn("mpv_rc", cli_src)
+        self.assertIn('%(id)s\t%(playlist_title)s\t%(title)s', cli_src)
 
         pl_helper = "is_youtube_playlist_url()" + cli_src.split("is_youtube_playlist_url()", 1)[1].split("open_youtube_playlist()", 1)[0]
         res_pl = subprocess.run(
@@ -694,10 +699,10 @@ class TestYtCliSuite(unittest.TestCase):
                 "is_youtube_playlist_url 'https://music.youtube.com/playlist?list=PL123' && echo PL_OK\n"
                 "is_youtube_playlist_url 'https://www.youtube.com/watch?v=abc&list=PL123' || echo VID_SKIP\n"
             ],
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
+            capture_output=True,
             text=True,
             timeout=5,
+            check=False,
         )
         self.assertEqual(res_pl.returncode, 0)
         self.assertIn("PL_OK", res_pl.stdout)
@@ -709,22 +714,155 @@ class TestYtCliSuite(unittest.TestCase):
                 f.write("null")
             batch_script = (
                 f"HISTORY_FILE='{sh_hist}'; "
-                f"C_GREEN=''; C_RESET=''; MSG_HIST_ITEM_DELETED='ok'; MSG_HIST_CLEARED='cleared';\n"
-                + "record_history_batch()"
+                "C_GREEN=''; C_RESET=''; MSG_HIST_ITEM_DELETED='ok'; MSG_HIST_CLEARED='cleared';\n"
+                "record_history_batch()"
                 + cli_src.split("record_history_batch()", 1)[1].split("# Ver y seleccionar del historial", 1)[0]
             )
             res_b = subprocess.run(
                 ["bash", "-c", batch_script + '\nrecord_history_batch "Tema 1" "id1" "Tema 2" "id2"\ndelete_history_item "id1"'],
-                stdout=subprocess.PIPE,
-                stderr=subprocess.PIPE,
+                capture_output=True,
                 text=True,
                 timeout=5,
+                check=False,
             )
             self.assertEqual(res_b.returncode, 0)
             with open(sh_hist, "r", encoding="utf-8") as f:
                 saved = json.load(f)
             self.assertEqual(saved["max_items"], 200)
             self.assertEqual([x["id"] for x in saved["history"]], ["id2"])
+
+    def test_playlist_partial_detection_and_gui_queue_resilience(self):
+        """_playlist_had_new_files detecta archivos nuevos y _download_worker continúa tras fallo parcial."""
+        cli_path = os.path.join(REPO_ROOT, "bin", "yt-cli")
+        with open(cli_path, "r", encoding="utf-8") as f:
+            cli_src = f.read()
+
+        helper_src = (
+            "_playlist_had_new_files()"
+            + cli_src.split("_playlist_had_new_files()", 1)[1].split("# 7. Descarga optimizada", 1)[0]
+        )
+        with tempfile.TemporaryDirectory() as tmp_dl:
+            marker = os.path.join(tmp_dl, ".marker")
+            with open(marker, "w", encoding="utf-8") as f:
+                f.write("")
+            res_empty = subprocess.run(
+                ["bash", "-c", helper_src + f"\n_playlist_had_new_files '{tmp_dl}' '{marker}' && echo NEW || echo NONE"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+                check=False,
+            )
+            self.assertEqual(res_empty.returncode, 0)
+            self.assertIn("NONE", res_empty.stdout)
+
+            track_file = os.path.join(tmp_dl, "track.m4a")
+            with open(track_file, "w", encoding="utf-8") as f:
+                f.write("audio")
+            os.utime(marker, (1000, 1000))
+            os.utime(track_file, (2000, 2000))
+            res_new = subprocess.run(
+                ["bash", "-c", helper_src + f"\n_playlist_had_new_files '{tmp_dl}' '{marker}' && echo NEW || echo NONE"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+                check=False,
+            )
+            self.assertEqual(res_new.returncode, 0)
+            self.assertIn("NEW", res_new.stdout)
+
+        gui_path = os.path.join(REPO_ROOT, "windows", "yt_cli_gui.py")
+        with open(gui_path, "r", encoding="utf-8") as f:
+            gui_src = f.read()
+        self.assertIn('if "list=" in url:', gui_src)
+        self.assertIn('base_cmd.append("--ignore-errors")', gui_src)
+        self.assertIn('{ok_count}/{len(urls)} OK', gui_src)
+
+    def test_security_url_validation_atomic_json_and_cli_flags(self):
+        """URLs no HTTP(S) se rechazan, JSON escribe atómicamente y CLI --help/--version responden sin colgarse."""
+        import setup_binaries
+
+        for bad_url in ("", "file:///etc/passwd", "ftp://example.com/a.zip", "javascript:alert(1)", "https:///sin-host"):
+            with self.assertRaises(ValueError):
+                yt_cli_gui._urlopen_tls(bad_url)
+            with self.assertRaises(ValueError):
+                setup_binaries._validate_http_url(bad_url)
+
+        with tempfile.TemporaryDirectory() as tmp_atomic:
+            target = os.path.join(tmp_atomic, "settings.json")
+            yt_cli_gui._atomic_write_json(target, {"ok": True, "count": 1})
+            with open(target, "r", encoding="utf-8") as f:
+                self.assertEqual(json.load(f), {"ok": True, "count": 1})
+
+            with mock.patch.object(yt_cli_gui.json, "dump", side_effect=RuntimeError("disk full")):
+                yt_cli_gui._atomic_write_json(target, {"ok": False})
+            with open(target, "r", encoding="utf-8") as f:
+                self.assertEqual(json.load(f), {"ok": True, "count": 1})
+            leftovers = [fn for fn in os.listdir(tmp_atomic) if fn != "settings.json"]
+            self.assertEqual(leftovers, [])
+
+        for flag in ("--help", "--version"):
+            res = subprocess.run(
+                [BIN_CLI, flag],
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                text=True,
+                timeout=5,
+                check=False,
+            )
+            self.assertEqual(res.returncode, 0, f"{flag} falló con {res.returncode}: {res.stderr}")
+            self.assertTrue(res.stdout.strip())
+
+        lua_path = os.path.join(REPO_ROOT, "assets", "mpv", "lyrics_lrclib.lua")
+        with open(lua_path, "r", encoding="utf-8") as f:
+            lua_src = f.read()
+        self.assertIn("SESSION_ID", lua_src)
+
+        with open(BIN_CLI, "r", encoding="utf-8") as f:
+            cli_src = f.read()
+        self.assertIn("chap_fmt_args", cli_src)
+        iptv_block = cli_src.split("open_iptv_playlist()", 1)[1].split("open_spotify_url()", 1)[0]
+        self.assertIn("iptv_hist_pairs", iptv_block)
+        self.assertIn("record_history_batch", iptv_block)
+
+    def test_subtitles_worker_multi_resilience_and_recent_only_txt(self):
+        """_subtitles_worker continúa tras fallo en cola múltiple y solo convierte SRT recientes."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            old_srt = os.path.join(tmpdir, "viejo.srt")
+            with open(old_srt, "w", encoding="utf-8") as f:
+                f.write("1\n00:00:00,000 --> 00:00:01,000\nSub antiguo\n")
+            os.utime(old_srt, (1000, 1000))
+
+            stub = self._make_worker_stub(tmpdir)
+            new_srt = os.path.join(tmpdir, "nuevo.srt")
+
+            def _fake_popen(cmd, **kwargs):
+                url = cmd[-1]
+                proc = mock.MagicMock()
+                if "fail" in url:
+                    proc.returncode = 1
+                    proc.stdout = io.StringIO("ERROR: HTTP Error 404: Not Found\n")
+                else:
+                    with open(new_srt, "w", encoding="utf-8") as sf:
+                        sf.write("1\n00:00:01,000 --> 00:00:02,000\nHola mundo\n")
+                    proc.returncode = 0
+                    proc.stdout = io.StringIO("[download] 100%\n")
+                return proc
+
+            with mock.patch.object(yt_cli_gui.subprocess, "Popen", side_effect=_fake_popen):
+                stub._subtitles_worker([
+                    "https://www.youtube.com/watch?v=fail0000001",
+                    "https://www.youtube.com/watch?v=good0000002",
+                ])
+
+            msgs = [stub.msg_queue.get_nowait() for _ in range(stub.msg_queue.qsize())]
+            err_msgs = [m for m in msgs if m[0] == "error"]
+            self.assertEqual(len(err_msgs), 1)
+            self.assertIn("1/2 OK", err_msgs[0][1])
+            self.assertFalse(os.path.exists(os.path.join(tmpdir, "viejo.txt")))
+            new_txt = os.path.join(tmpdir, "nuevo.txt")
+            self.assertTrue(os.path.isfile(new_txt))
+            with open(new_txt, "r", encoding="utf-8") as tf:
+                self.assertEqual(tf.read().strip(), "Hola mundo")
 
 
 if __name__ == "__main__":

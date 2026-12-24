@@ -1,41 +1,51 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 """
 YT-CLI - Cliente multimedia ultraligero y portable
 Diseño moderno y minimalista para Linux y Windows (8.1, 10, 11; 7 SP1 vía VxKex)
 """
 
-import os
-import sys
-import subprocess
-import threading
-import queue
-import json
-import time
 import glob
+import json
+import os
+import queue
 import re
 import shutil
-import tempfile
-import webbrowser
 import ssl
-import urllib.request
-from urllib.parse import urlparse, parse_qs, quote, quote_plus
+import subprocess
+import sys
+import tempfile
+import threading
+import time
 import tkinter as tk
-from tkinter import ttk, messagebox, filedialog
+import urllib.request
+import webbrowser
+from tkinter import filedialog, messagebox, ttk
+from urllib.parse import parse_qs, quote, quote_plus, urlparse
 
 try:
     import certifi
 except ImportError:
     certifi = None
 
+from locales_data import GUI_STRINGS, LANG_OPTIONS
+
+
+def _validate_http_url(url_or_req):
+    target = getattr(url_or_req, "full_url", url_or_req)
+    parsed = urlparse(str(target or "").strip())
+    scheme = (parsed.scheme or "").lower()
+    if scheme not in ("http", "https") or not parsed.netloc:
+        raise ValueError(f"Unsupported URL scheme: {scheme or 'empty'}")
+    return target
+
 
 def _urlopen_tls(req, timeout=10):
-    """Abre peticiones HTTPS usando el bundle certifi (necesario en Windows 7 SP1 sin root CAs)."""
+    """Abre peticiones HTTP/HTTPS usando el bundle certifi (necesario en Windows 7 SP1 sin root CAs)."""
+    _validate_http_url(req)
     cafile = certifi.where() if certifi is not None else None
     ctx = ssl.create_default_context(cafile=cafile) if cafile else ssl.create_default_context()
-    return urllib.request.urlopen(req, timeout=timeout, context=ctx)
-
-from locales_data import LANG_OPTIONS, GUI_STRINGS
+    # Esquema http/https ya validado por _validate_http_url
+    return urllib.request.urlopen(req, timeout=timeout, context=ctx)  # nosec B310
 
 IS_WINDOWS = sys.platform.startswith("win")
 
@@ -122,15 +132,12 @@ def _lyrics_words_match(haystack, needle):
 def _lrclib_item_matches(item, expected_title, expected_artist="", expected_dur=None):
     if not isinstance(item, dict):
         return False
-    if expected_dur and isinstance(item.get("duration"), (int, float)):
-        if abs(float(item["duration"]) - float(expected_dur)) > 15:
-            return False
+    if expected_dur and isinstance(item.get("duration"), (int, float)) and abs(float(item["duration"]) - float(expected_dur)) > 15:
+        return False
     cand = f"{item.get('artistName', '')} {item.get('trackName', '')}"
     if not _lyrics_words_match(cand, expected_title):
         return False
-    if expected_artist and not _lyrics_words_match(cand, expected_artist):
-        return False
-    return True
+    return not (expected_artist and not _lyrics_words_match(cand, expected_artist))
 
 
 def fetch_lrclib_lyrics(title, artist_hint="", duration_hint=None):
@@ -148,7 +155,7 @@ def fetch_lrclib_lyrics(title, artist_hint="", duration_hint=None):
     if artist and track:
         u = f"https://lrclib.net/api/get?artist_name={quote(artist)}&track_name={quote(track)}"
         if duration_hint:
-            u += f"&duration={int(round(duration_hint))}"
+            u += f"&duration={round(duration_hint)}"
         urls.append((u, False))
     q = f"{artist} {track}".strip() if artist else cleaned
     urls.append((f"https://lrclib.net/api/search?q={quote(q)}", True))
@@ -246,15 +253,40 @@ def load_history_data():
             pass
     return default_data
 
-def save_history_data(data):
-    path = get_history_file()
-    try:
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
-    except Exception:
-        pass
-
 _history_lock = threading.Lock()
+_downloads_lock = threading.Lock()
+_settings_lock = threading.Lock()
+
+
+def _atomic_write_json(path, data, ensure_ascii=False):
+    """Escribe un archivo JSON de forma atómica usando temporal en el mismo directorio y os.replace."""
+    parent = os.path.dirname(os.path.abspath(path))
+    os.makedirs(parent, exist_ok=True)
+    tmp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=parent,
+            prefix=".ytcli_tmp_",
+            suffix=".json",
+            delete=False,
+        ) as tmp_file:
+            tmp_path = tmp_file.name
+            json.dump(data, tmp_file, ensure_ascii=ensure_ascii, indent=2)
+            tmp_file.flush()
+        os.replace(tmp_path, path)
+    except Exception:
+        if tmp_path and os.path.exists(tmp_path):
+            try:
+                os.remove(tmp_path)
+            except Exception:
+                pass
+
+
+def save_history_data(data):
+    _atomic_write_json(get_history_file(), data, ensure_ascii=False)
+
 
 def record_history_item(title, channel, duration, video_id):
     with _history_lock:
@@ -307,31 +339,28 @@ def load_downloads_data():
 
 
 def save_downloads_data(items):
-    path = get_downloads_file()
-    try:
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(items[:100], f, ensure_ascii=False, indent=2)
-    except Exception:
-        pass
+    _atomic_write_json(get_downloads_file(), items[:100], ensure_ascii=False)
 
 
 def record_download_item(entry):
     """Guarda o actualiza un registro en downloads.json (máximo 100 entradas)."""
-    items = load_downloads_data()
-    entry_id = entry.get("id")
-    if entry_id:
-        items = [it for it in items if it.get("id") != entry_id]
-    items.insert(0, entry)
-    save_downloads_data(items)
+    with _downloads_lock:
+        items = load_downloads_data()
+        entry_id = entry.get("id")
+        if entry_id:
+            items = [it for it in items if it.get("id") != entry_id]
+        items.insert(0, entry)
+        save_downloads_data(items)
 
 
 def remove_download_ids(entry_ids):
     """Elimina registros de downloads.json por su id."""
     if not entry_ids:
         return
-    targets = set(entry_ids)
-    items = [it for it in load_downloads_data() if it.get("id") not in targets]
-    save_downloads_data(items)
+    with _downloads_lock:
+        targets = set(entry_ids)
+        items = [it for it in load_downloads_data() if it.get("id") not in targets]
+        save_downloads_data(items)
 
 
 _M3U_URL_RE = re.compile(r"^https?://\S+(?:\.m3u8?(?:[?#].*)?|[?&](?:type|output)=m3u(?:_plus|8)?(?:&|$))", re.IGNORECASE)
@@ -378,7 +407,7 @@ def resolve_ytsearch_fast(ytsearch_ref):
 
 def _format_ms_duration(ms):
     try:
-        total = max(0, int(round(float(ms) / 1000.0)))
+        total = max(0, round(float(ms) / 1000.0))
     except Exception:
         return "--:--"
     if total <= 0:
@@ -453,9 +482,7 @@ def is_m3u_source(text):
         return False
     if _M3U_URL_RE.match(s):
         return True
-    if s.lower().endswith((".m3u", ".m3u8")) and os.path.isfile(s):
-        return True
-    return False
+    return bool(s.lower().endswith((".m3u", ".m3u8")) and os.path.isfile(s))
 
 
 def is_iptv_stream_url(url):
@@ -500,7 +527,7 @@ def parse_m3u_content(content):
 
 def is_playlist_url(url):
     """Devuelve True si la URL apunta a una playlist de YouTube (no un vídeo individual)."""
-    if not url or not (url.startswith("http://") or url.startswith("https://")):
+    if not url or not url.startswith(("http://", "https://")):
         return False
     try:
         parsed = urlparse(url.strip())
@@ -570,12 +597,8 @@ def load_settings():
     return {"lang": default_lang, "theme": "dark", "sponsorblock": False}
 
 def save_settings(settings):
-    path = get_settings_file()
-    try:
-        with open(path, "w", encoding="utf-8") as f:
-            json.dump(settings, f, indent=2)
-    except Exception:
-        pass
+    with _settings_lock:
+        _atomic_write_json(get_settings_file(), settings, ensure_ascii=True)
 
 def get_binary_path(name):
     if IS_WINDOWS:
@@ -802,7 +825,7 @@ class YtCliGUI:
         self.setup_ui()
         self.apply_theme(self.current_theme)
         self.update_ui_language()
-        
+
         # Asignar icono oficial tanto en script Python como en binario compilado (.exe)
         app_dir = os.path.dirname(sys.executable if getattr(sys, "frozen", False) else os.path.abspath(__file__))
         ico_candidates = [
@@ -1534,7 +1557,7 @@ class YtCliGUI:
             return False
         if is_m3u_source(text) or is_spotify_url(text):
             return True
-        if not (text.startswith("http://") or text.startswith("https://")):
+        if not text.startswith(("http://", "https://")):
             return False
         try:
             host = (urlparse(text).hostname or "").lower()
@@ -1565,7 +1588,7 @@ class YtCliGUI:
             if is_m3u_source(clip) or is_spotify_url(clip) or is_playlist_url(clip):
                 self.start_search()
                 return
-            if clip.startswith("http://") or clip.startswith("https://"):
+            if clip.startswith(("http://", "https://")):
                 for item in self.tree.get_children():
                     self.tree.delete(item)
                 item_id = self.tree.insert("", tk.END, values=(s["clip_pasted_item"], s["web_link"], "--:--", clip), tags=("evenrow",))
@@ -1770,7 +1793,7 @@ class YtCliGUI:
             return
 
         self.is_viewing_iptv = False
-        if (query.startswith("http://") or query.startswith("https://")) and not is_playlist_url(query):
+        if query.startswith(("http://", "https://")) and not is_playlist_url(query):
             for item in self.tree.get_children():
                 self.tree.delete(item)
             self.is_viewing_history = False
@@ -1899,7 +1922,7 @@ class YtCliGUI:
         # Si no hay selección en la tabla, tomar directamente la URL de la caja de entrada
         query = self._get_query_text()
         if query:
-            if query.startswith("http://") or query.startswith("https://"):
+            if query.startswith(("http://", "https://")):
                 return [query]
             elif len(query) == 11 and " " not in query:
                 return [f"https://www.youtube.com/watch?v={query}"]
@@ -2124,9 +2147,8 @@ class YtCliGUI:
         if not selected:
             return
         s = self.get_strings()
-        if delete_disk:
-            if not messagebox.askyesno(s["downloads"], s["dl_confirm_delete_disk"]):
-                return
+        if delete_disk and not messagebox.askyesno(s["downloads"], s["dl_confirm_delete_disk"]):
+            return
         ids_to_remove = []
         for item_id in selected:
             entry = self._download_entry_map.pop(item_id, None)
@@ -3329,6 +3351,8 @@ class YtCliGUI:
         s = self.get_strings(lang)
         has_error = False
         last_error_msg = ""
+        ok_count = 0
+        failed_items = []
 
         env = os.environ.copy()
         env["PATH"] = bin_dir + os.pathsep + env.get("PATH", "")
@@ -3450,6 +3474,9 @@ class YtCliGUI:
                 if embed_thumb:
                     base_cmd += ["--embed-thumbnail", "--convert-thumbnails", "jpg"]
 
+            if "list=" in url:
+                base_cmd.append("--ignore-errors")
+
             force_overwrite = False
             while True:
                 cmd = list(base_cmd)
@@ -3465,7 +3492,7 @@ class YtCliGUI:
                     if self.is_cancelled:
                         break
 
-                    if rc != 0 and trim_section and any("Peer certificate failed verification" in l for l in all_output_lines):
+                    if rc != 0 and trim_section and any("Peer certificate failed verification" in line for line in all_output_lines):
                         fb_ok, fb_path, fb_err, fb_lines = self._fallback_local_trim_download(
                             base_cmd, url, trim_section, ffmpeg_cmd, env, idx, len(urls), s
                         )
@@ -3484,21 +3511,25 @@ class YtCliGUI:
 
                     if rc != 0:
                         has_error = True
+                        failed_items.append(item_title or url)
                         log_path = self._write_download_log(all_output_lines)
                         if not last_error_msg:
                             last_error_msg = s["dl_item_failed"].format(idx=idx, rc=rc)
                         last_error_msg = format_ytdlp_error(last_error_msg, lang=lang)
-                        detail_lines = [l.strip() for l in all_output_lines if l.strip() and "[download]" not in l]
-                        tail = "\n".join(detail_lines[-4:])
-                        err_popup = f"{last_error_msg}\n\n{tail}\n\nLog: {log_path}" if tail else f"{last_error_msg}\n\nLog: {log_path}"
-                        self.msg_queue.put(("error", err_popup))
+                        if len(urls) == 1:
+                            detail_lines = [line.strip() for line in all_output_lines if line.strip() and "[download]" not in line]
+                            tail = "\n".join(detail_lines[-4:])
+                            err_popup = f"{last_error_msg}\n\n{tail}\n\nLog: {log_path}" if tail else f"{last_error_msg}\n\nLog: {log_path}"
+                            self.msg_queue.put(("error", err_popup))
                         break
 
                     if merge_failed:
                         has_error = True
+                        failed_items.append(item_title or url)
                         log_path = self._write_download_log(all_output_lines)
                         last_error_msg = s["dl_ffmpeg_missing"].format(log=log_path)
-                        self.msg_queue.put(("error", last_error_msg))
+                        if len(urls) == 1:
+                            self.msg_queue.put(("error", last_error_msg))
                         break
 
                     verified_files = [
@@ -3524,24 +3555,30 @@ class YtCliGUI:
                             break
 
                         has_error = True
+                        failed_items.append(item_title or url)
                         log_path = self._write_download_log(all_output_lines)
                         tail = "".join(all_output_lines[-6:]).strip()
                         last_error_msg = s["dl_no_file_found"].format(dir=self.download_dir, tail=tail, log=log_path)
-                        self.msg_queue.put(("error", last_error_msg))
+                        if len(urls) == 1:
+                            self.msg_queue.put(("error", last_error_msg))
                         break
 
                     break
                 except Exception as e:
                     if not self.is_cancelled:
                         has_error = True
+                        failed_items.append(item_title or url)
                         last_error_msg = s["dl_error_msg"].format(err=str(e))
-                        self.msg_queue.put(("error", last_error_msg))
+                        if len(urls) == 1:
+                            self.msg_queue.put(("error", last_error_msg))
                     break
                 finally:
                     self.active_process = None
 
             if self.is_cancelled:
                 item_status = "cancelled"
+            elif item_status == "completed":
+                ok_count += 1
             record_download_item({
                 "id": dl_entry_id,
                 "title": item_title,
@@ -3554,12 +3591,18 @@ class YtCliGUI:
                 "date": time.strftime("%d/%m/%Y %H:%M"),
             })
 
-            if has_error or self.is_cancelled:
+            if self.is_cancelled:
                 break
 
         if self.is_cancelled:
             self.msg_queue.put(("download_cancelled", None))
         elif has_error:
+            if len(urls) > 1:
+                summary_lines = [f"{ok_count}/{len(urls)} OK", ""]
+                summary_lines.extend(f"- {name}" for name in failed_items[:6])
+                if len(failed_items) > 6:
+                    summary_lines.append(f"... (+{len(failed_items) - 6})")
+                self.msg_queue.put(("error", f"{last_error_msg}\n\n" + "\n".join(summary_lines)))
             self.msg_queue.put(("download_error", last_error_msg))
         else:
             self.msg_queue.put(("download_done", None))
@@ -3598,6 +3641,8 @@ class YtCliGUI:
         s = self.get_strings(lang)
         has_error = False
         last_error_msg = ""
+        ok_count = 0
+        failed_items = []
 
         env = os.environ.copy()
         env["PATH"] = bin_dir + os.pathsep + env.get("PATH", "")
@@ -3670,22 +3715,28 @@ class YtCliGUI:
                 ]
                 if proc.returncode != 0 and not recent_srts:
                     has_error = True
+                    failed_items.append(url)
                     if sub_error_line:
                         last_error_msg = format_ytdlp_error(sub_error_line, lang=lang)
                     else:
                         last_error_msg = s["sub_item_failed"].format(idx=idx, rc=proc.returncode)
-                    self.msg_queue.put(("error", last_error_msg))
-                    break
+                    if len(urls) == 1:
+                        self.msg_queue.put(("error", last_error_msg))
+                        break
+                    continue
 
                 if not recent_srts:
                     has_error = True
+                    failed_items.append(url)
                     last_error_msg = s["sub_none_avail"].format(lang=lang, idx=idx)
-                    self.msg_queue.put(("error", last_error_msg))
-                    break
+                    if len(urls) == 1:
+                        self.msg_queue.put(("error", last_error_msg))
+                        break
+                    continue
 
-                # Convertir SRTs descargados a texto limpio (.txt)
-                srt_files = glob.glob(os.path.join(self.download_dir, "*.srt"))
-                for srt_path in srt_files:
+                ok_count += 1
+                # Convertir solo los SRT recién descargados a texto limpio (.txt)
+                for srt_path in recent_srts:
                     txt_path = os.path.splitext(srt_path)[0] + ".txt"
                     if os.path.exists(txt_path):
                         continue
@@ -3695,13 +3746,13 @@ class YtCliGUI:
                         clean_text = []
                         last_line = ""
                         for line in lines:
-                            l = line.strip()
-                            if not l or l.isdigit() or "-->" in l:
+                            clean_l = line.strip()
+                            if not clean_l or clean_l.isdigit() or "-->" in clean_l:
                                 continue
-                            l = re.sub(r"<[^>]+>", "", l).strip()
-                            if l and l != last_line:
-                                clean_text.append(l)
-                                last_line = l
+                            clean_l = re.sub(r"<[^>]+>", "", clean_l).strip()
+                            if clean_l and clean_l != last_line:
+                                clean_text.append(clean_l)
+                                last_line = clean_l
                         if clean_text:
                             with open(txt_path, "w", encoding="utf-8") as out:
                                 out.write("\n".join(clean_text) + "\n")
@@ -3710,8 +3761,12 @@ class YtCliGUI:
             except Exception as e:
                 if not self.is_cancelled:
                     has_error = True
+                    failed_items.append(url)
                     last_error_msg = s["sub_error_msg"].format(err=str(e))
-                    self.msg_queue.put(("error", last_error_msg))
+                    if len(urls) == 1:
+                        self.msg_queue.put(("error", last_error_msg))
+                        break
+                    continue
                 break
             finally:
                 self.active_process = None
@@ -3719,6 +3774,12 @@ class YtCliGUI:
         if self.is_cancelled:
             self.msg_queue.put(("download_cancelled", None))
         elif has_error:
+            if len(urls) > 1:
+                summary_lines = [f"{ok_count}/{len(urls)} OK", ""]
+                summary_lines.extend(f"- {name}" for name in failed_items[:6])
+                if len(failed_items) > 6:
+                    summary_lines.append(f"... (+{len(failed_items) - 6})")
+                self.msg_queue.put(("error", f"{last_error_msg}\n\n" + "\n".join(summary_lines)))
             self.msg_queue.put(("download_error", last_error_msg))
         else:
             self.msg_queue.put(("download_done", None))

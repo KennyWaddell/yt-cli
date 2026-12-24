@@ -9,6 +9,7 @@ import shutil
 import ssl
 import subprocess
 import sys
+import urllib.parse
 import urllib.request
 import zipfile
 
@@ -26,7 +27,16 @@ URL_VULKAN_ZIP = "https://sdk.lunarg.com/sdk/download/1.3.296.0/windows/VulkanRT
 URL_7ZR = "https://www.7-zip.org/a/7zr.exe"
 
 
+def _validate_http_url(url):
+    parsed = urllib.parse.urlparse(str(url or "").strip())
+    scheme = (parsed.scheme or "").lower()
+    if scheme not in ("http", "https") or not parsed.netloc:
+        raise ValueError(f"Unsupported download URL scheme: {scheme or 'empty'}")
+    return url
+
+
 def download_file(url, dest_path, label):
+    _validate_http_url(url)
     print(f"  -> Descargando {label}...")
     curl_bin = shutil.which("curl") or shutil.which("curl.exe")
     if curl_bin:
@@ -38,7 +48,8 @@ def download_file(url, dest_path, label):
     headers = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"}
     req = urllib.request.Request(url, headers=headers)
     ctx = ssl.create_default_context()
-    with urllib.request.urlopen(req, timeout=120, context=ctx) as resp, open(dest_path, "wb") as out:
+    # Esquema http/https ya validado por _validate_http_url
+    with urllib.request.urlopen(req, timeout=120, context=ctx) as resp, open(dest_path, "wb") as out:  # nosec B310
         total = int(resp.headers.get("Content-Length") or 0)
         downloaded = 0
         chunk_size = 65536

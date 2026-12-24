@@ -7,7 +7,6 @@ set -euo pipefail
 
 C_GREEN="\033[1;32m"
 C_YELLOW="\033[1;33m"
-C_BOLD="\033[1m"
 C_RESET="\033[0m"
 
 echo -e "${C_YELLOW}Desinstalando YT-CLI...${C_RESET}"

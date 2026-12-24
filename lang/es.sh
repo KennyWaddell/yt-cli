@@ -25,6 +25,7 @@ MSG_EXITING_LIST="Saliendo de la lista actual de resultados..."
 MSG_SELECTED_ITEMS="Elementos seleccionados:"
 MSG_FZF_PROMPT="▶ Selecciona video(s) > "
 MSG_FZF_HEADER="[Enter] Ver | [Tab] Marcar varios | [ESC] Salir | [Flechas] Navegar"
+MSG_FZF_CTRL_A="[Ctrl+A] Todos"
 
 # --- Portapapeles ---
 MSG_CLIPBOARD_DETECTED="📋 Enlace detectado en el portapapeles:"
@@ -61,6 +62,7 @@ MSG_MPV_PLAY_360="▶ Reproduciendo en 360p (H.264 / 30fps)..."
 MSG_MPV_PLAY_480="▶ Reproduciendo en 480p (H.264 / 30fps)..."
 MSG_MPV_PLAY_720="▶ Reproduciendo en 720p (H.264 / auto-safe)..."
 MSG_MPV_PLAY_1080="▶ Reproduciendo en 1080p a 30fps (H.264 / auto-safe, fallback 720p)..."
+MSG_MPV_ERR_EXIT="El reproductor MPV se cerró con error (código"
 
 # --- Descargas ---
 MSG_DL_DEST_TITLE="Carpeta de destino para descarga:"
@@ -243,4 +245,6 @@ MSG_IPTV_FZF_HEADER="[Enter] Ver | [Tab] Varios canales | [ESC] Volver"
 MSG_IPTV_LAST="Última lista:"
 MSG_SPOTIFY_LOADING="Cargando pistas públicas de Spotify..."
 MSG_SPOTIFY_EMPTY="No se pudieron leer pistas públicas desde ese enlace de Spotify."
+MSG_PLAYLIST_LOADING="Cargando canciones de la playlist..."
+MSG_PLAYLIST_ALL_TEXT="Toda la playlist (%s) — Reproducir/Descargar todo"
 MSG_IPTV_PROMPT_LAST="Pega nueva URL/.m3u, [Enter] para abrir la última o [0] para volver: "

@@ -4,7 +4,9 @@
 local mp = require("mp")
 local utils = require("mp.utils")
 
+math.randomseed(os.time())
 local USER_AGENT = "YT-CLI/1.8 (https://github.com/KennyWaddell/yt-cli)"
+local SESSION_ID = tostring(os.time()) .. "_" .. tostring(math.random(1000, 9999))
 local temp_files = {}
 local seq_counter = 0
 local last_key = ""
@@ -87,7 +89,7 @@ local function apply_lrc(lrc_text)
     if not lrc_text or lrc_text == "" then return false end
     seq_counter = seq_counter + 1
     local sep = package.config:sub(1, 1)
-    local path = get_temp_dir() .. sep .. "ytcli_lyrics_" .. seq_counter .. ".lrc"
+    local path = get_temp_dir() .. sep .. "ytcli_lyrics_" .. SESSION_ID .. "_" .. seq_counter .. ".lrc"
     local f = io.open(path, "wb")
     if not f then return false end
     f:write(lrc_text)
